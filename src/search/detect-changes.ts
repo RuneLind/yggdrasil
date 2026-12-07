@@ -2,6 +2,7 @@ import { join } from "path";
 import { sql } from "../db/connection.ts";
 import { getRepo } from "../db/repos.ts";
 import { CONTAINER_KINDS } from "../indexer/symbol-extractor.ts";
+import { pgSafeSource } from "../indexer/parser.ts";
 import { analyzeImpactBySymbolId, type ImpactEntry } from "./impact.ts";
 import { parseGitDiff, rangeHits, type BaseRange, type DiffSummary, type LineRange } from "./diff-parse.ts";
 import {
@@ -75,10 +76,12 @@ export function gitDiffArgs(revs: string[]): string[] {
   // diff.mnemonicPrefix (the a/ b/ prefixes), textconv and external drivers, and
   // diff.renames=false (a rename turns into a delete + add of the whole file), and
   // diff.interHunkContext (merges nearby hunks, so a base range spans unchanged lines).
+  // --text: the indexer indexes a file with a NUL byte, which git otherwise reports as
+  // "Binary files differ" with no hunks.
   return [
     "git", "-c", "core.quotePath=false", "diff",
     "--unified=0", "--inter-hunk-context=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
-    "--no-textconv", "--no-ext-diff", "-M",
+    "--no-textconv", "--no-ext-diff", "--text", "-M",
     "--end-of-options", ...revs, "--",
   ];
 }
@@ -520,7 +523,8 @@ export async function detectChanges(
   const trees: SourceTree[] = [];
   const parse = async (path: string, text: Promise<string | null>) => {
     const content = await text;
-    const tree = content === null ? null : await parseSourceTree(path, content);
+    // The index parsed the NUL-free text; raw NULs would turn class bodies into ERROR nodes.
+    const tree = content === null ? null : await parseSourceTree(path, pgSafeSource(content));
     if (tree) trees.push(tree);
     return tree;
   };

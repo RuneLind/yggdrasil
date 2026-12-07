@@ -5,6 +5,10 @@ export interface CiRepo {
   name: string;
   path: string;
   last_commit: string | null;
+  /** `owner/repo` on github.com, recorded at index time; null when the origin is not github.com https. */
+  github_repo: string | null;
+  /** The indexed root's path inside the work tree, `""` or ending in `/`. */
+  github_prefix: string | null;
   extractor_version: number | null;
   indexed_at: Date | null;
   created_at: Date;
@@ -76,4 +80,12 @@ export async function updateRepoCommit(
 
 export async function updateRepoExtractorVersion(repoId: string, version: number): Promise<void> {
   await sql`UPDATE ci_repos SET extractor_version = ${version} WHERE id = ${repoId}`;
+}
+
+export async function updateRepoGithub(repoId: string, base: { owner: string; repo: string; prefix: string } | null): Promise<void> {
+  await sql`
+    UPDATE ci_repos
+    SET github_repo = ${base ? `${base.owner}/${base.repo}` : null}, github_prefix = ${base?.prefix ?? null}
+    WHERE id = ${repoId}
+  `;
 }

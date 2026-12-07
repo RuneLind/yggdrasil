@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
@@ -228,7 +229,7 @@ describe.skipIf(!RUN)("scripts/migrate.ts advisory lock", () => {
       );
       for (const r of results) expect(r.code, r.out).toBe(0);
       // One applied the list; the other waited on the lock and found nothing pending.
-      expect(results.filter((r) => r.out.includes("Applied 10 migration(s).")).length).toBe(1);
+      expect(results.filter((r) => r.out.includes(`Applied ${readdirSync(join(ROOT, "db/migrations")).filter((f) => f.endsWith(".sql")).length} migration(s).`)).length).toBe(1);
       expect(results.filter((r) => r.out.includes("No pending migrations.")).length).toBe(1);
     } finally {
       await dropDb(db);

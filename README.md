@@ -215,15 +215,15 @@ The server exposes 10 tools over streamable HTTP on port 9130:
 
 | Tool | Description | Example use |
 |------|-------------|-------------|
-| `search` | Hybrid search (FTS + semantic + name match via RRF). Optional `trace` arg attaches a trace pointer URL — see [Tracing](#tracing). | "Find code related to payment processing" |
-| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`) | "What calls this method? What does it extend?" |
+| `search` | Hybrid search (FTS + semantic + name match via RRF). A result from a github.com repo carries `commit` and `github_url` (the commit its lines were indexed from). Optional `trace` arg attaches a trace pointer URL — see [Tracing](#tracing). | "Find code related to payment processing" |
+| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`). The symbol and each neighbour from a github.com repo carry `commit` and `github_url`. | "What calls this method? What does it extend?" |
 | `impact` | Blast radius — what breaks if this symbol changes? Each result is tagged with an `archetype` (controller/service/mapper/dto/entity/repository/test/…) so an agent can filter the noise with `archetype_exclude`, and carries the `edge_kind` and `resolution` (`local`/`static`/`typed`/`chain`/`super`, `null` for other kinds) of the edge that reached it. Dispatch: `impact(FooImpl.bar)` also lists the callers of every `Foo.bar` it overrides, as `calls` with `via` naming `Foo.bar`; `impact(Foo.bar)` lists each implementation once with `edge_kind` `overrides`, then its callers. A dispatched call is kept only when the method's class (or a subclass of it) can be the call's receiver type, `super` calls never dispatch, and the changed symbol never lists itself. Optional `trace` arg. | "If I change Behandling, what's affected? (excluding tests and controllers)" |
 | `detect_changes` | Map a git diff to changed symbols and the callers of each (archetype, `edge_kind` and `resolution` per entry; calls/overrides sort above imports). See [detect_changes](#detect_changes). Optional `trace` arg. | "Who calls what this PR changes?" |
 | `analyze_ticket` | One round-trip orchestration over `search` → `symbol_context` → `impact` per top candidate. Returns ticket → top symbols + caller/callee/inheritance + blast radius (archetype-tagged) + affected tests. `callers` holds the direct callers, then the callers that reach the symbol by dispatch, with `via`. | "Analyze this Jira ticket and tell me what to touch" |
 | `file_outline` | All symbols in a file with hierarchy and signatures | "Show me the structure of this file" |
-| `read_source` | Read source code of an indexed file with line numbers | "Show me lines 30-60 of BehandlingService.java" |
-| `list_repos` | List all indexed repositories with metadata | "What repos are indexed?" |
-| `search_pattern` | Text/regex search across indexed source files (delegates to ripgrep). Optional `trace` arg. | "Find all uses of `BigDecimal.ZERO`" |
+| `read_source` | Read source code of an indexed file with line numbers. For a repo whose `origin` is a github.com https URL, the answer opens with `commit:` (the working tree's `git rev-parse HEAD`) and `github_url:` lines. `end_line` is clamped to the file's last line; a `start_line` past it, or an `end_line` before `start_line`, gets a one-line refusal with no link. A fractional line number is refused as an invalid argument. Says so when the repo's tree is missing on the server. | "Show me lines 30-60 of BehandlingService.java" |
+| `list_repos` | List all indexed repositories with metadata; with a repo sync, each listed repo also carries its `sync` state (a repo whose first clone failed appears with `sync` only) | "What repos are indexed?" |
+| `search_pattern` | Text/regex search across indexed source files (delegates to ripgrep). Repos whose tree is missing on the server are named in `missing_trees`. Optional `trace` arg. | "Find all uses of `BigDecimal.ZERO`" |
 | `list_files` | List files in an indexed repo, filterable by directory and glob | "What `.kt` files live under `service/`?" |
 
 ### detect_changes
@@ -457,12 +457,29 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 | `YGGDRASIL_TRACE_POINTER` | _(off)_ | Set to `1` to enable trace pointer mode on the four traced tools (`search`, `impact`, `search_pattern`, `detect_changes`). Master switch — without it, the `trace` arg and `YGGDRASIL_TRACE_DEFAULT` are no-ops. |
 | `YGGDRASIL_TRACE_DEFAULT` | _(off)_ | Set to `1` to record a trace on every traced call (no need for callers to pass `trace: true`). Requires `YGGDRASIL_TRACE_POINTER=1`. |
 | `YGGDRASIL_TRACE_TTL_SECONDS` | `600` | How long stored traces live before eviction. |
+| `YGGDRASIL_REPOS` | _(unset)_ | JSON list of repos the server clones and indexes itself: `[{"name": "melosys-eessi", "url": "https://github.com/navikt/melosys-eessi.git", "languages": ["java", "kotlin"], "exclude": ["**/build/**"]}]`. See [Repo sync](#repo-sync). |
+| `YGGDRASIL_CLONE_DIR` | `/tmp/repos` | Where the repo sync clones to (`<dir>/<name>`). |
+| `YGGDRASIL_SYNC_INTERVAL_SECONDS` | `600` | Pause between the end of one sync pass and the start of the next. |
 
 The default embedding model supports Norwegian and other non-English identifiers. For English-only codebases, `Xenova/all-MiniLM-L6-v2` is faster. For code-optimized search, try `jinaai/jina-embeddings-v2-base-code` (768 dims — requires a schema change).
 
 ### HTTP endpoints
 
-Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness, latched: 503 `starting` or `database unreachable` until one `SELECT 1` on the server's pool has answered after boot, then 200 for the life of the process with no further database query; a later database outage shows as tool errors, not an unready pod), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM the server closes open connections, ends the database pool and exits 0.
+Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness, latched: 503 `starting` or `database unreachable` until one `SELECT 1` on the server's pool has answered after boot and, with a [repo sync](#repo-sync), `listed repos not yet indexed` until every listed repo has settled once; then 200 for the life of the process with no further database query; a later database outage shows as tool errors, not an unready pod), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM the server closes open connections, ends the database pool and exits 0.
+
+### Repo sync
+
+With `YGGDRASIL_REPOS` set, the server process clones each listed repo and keeps its index current. An entry is refused (logged, listed under `repo_config_errors` in `/health`) unless its `name` matches `^[A-Za-z0-9._-]+$` and its `url` is `https://github.com/<owner>/<repo>.git`: public repos only, no credentials in the URL, no other host. Git runs with `GIT_TERMINAL_PROMPT=0` and no credential helper, so an anonymous clone of a private repo fails at once.
+
+- **Boot:** each repo is cloned in full (history kept for `detect_changes`) into `<clone dir>/<name>`, then indexed incrementally: the database survives a restart, so only files whose content hash changed are re-extracted and only new symbols embedded.
+- **Every interval:** `git ls-remote --symref origin HEAD` (so a changed default branch is followed), `git fetch origin refs/heads/<default branch>` and `git checkout --detach FETCH_HEAD`, then an incremental index. If updating an existing clone fails (a lock file left by a killed git, a broken tree), the repo is cloned afresh in the same pass; the old tree stays until the new clone is complete.
+- **Timeouts:** a transfer slower than 1 KB/s for 60 s is aborted (`http.lowSpeedLimit`/`lowSpeedTime`), and each git command is terminated after 10 min (clone) or 3 min (anything else), so a hung repo settles as failed and the next one still runs. Waiting for the database at boot logs every 2 s without an answer.
+- **Locking:** one run per repo at a time in the process; each index also holds `pg_try_advisory_lock(hashtext('yggdrasil:' || name))` on one reserved connection, and a repo whose lock another session holds is skipped. A server whose `EXTRACTOR_VERSION` is lower than the one stored for a repo refuses to index it.
+- **Readiness:** `/api/ready` also waits until every listed repo has settled once (indexed at its checkout's HEAD, or failed with a logged reason), then latches. A failed repo does not hold the pod unready; `/health` and `list_repos` show its state and reason.
+- **Links:** `search` and `symbol_context` results (the symbol, its callers, callees and the other buckets) carry `commit` and `github_url` (`https://github.com/<owner>/<repo>/blob/<commit>/<path>#L<start>-L<end>`) for repos whose `origin` was a github.com https URL when they were indexed; other repos get neither. `commit` is the commit the symbol's file was extracted from (`ci_files.link_commit`: HEAD, for a file whose working-tree content is HEAD's), so a link never pairs lines with another commit: while a file is re-extracted, and while it differs from HEAD (an uncommitted edit, staged or not, or a file git does not track), its symbols carry no link. Untracked files elsewhere in the tree do not matter. The owner and repo are stored at index time, so links survive a missing source tree. A listed repo whose first clone failed is reported by `read_source` and `search_pattern` as a missing tree with the sync's reason.
+- **SIGTERM** clears the sync timer and terminates running git commands (SIGTERM, so git removes its lock files; SIGKILL after 5 s); an index run in flight is cut by the exit.
+
+An `EXTRACTOR_VERSION` bump re-extracts each repo from empty at boot, and the pod stays unready until that finishes.
 
 ### Container entrypoint
 
@@ -511,6 +528,9 @@ src/
 │   ├── archetype.ts          Name+path heuristics → archetype classification
 │   ├── analyze-ticket.ts     Ticket → candidate symbols + context bundle
 │   └── detect-changes.ts     Git diff → affected symbols
+├── sync/
+│   ├── repo-sync.ts          Clone/fetch the default branch, advisory lock, sync loop + settle state
+│   └── from-env.ts           Build the sync from YGGDRASIL_REPOS
 ├── db/
 │   ├── connection.ts         Postgres pool
 │   ├── repos.ts              ci_repos CRUD
@@ -522,6 +542,7 @@ src/
 ├── tracing/
 │   ├── trace.ts              TraceV1 union + per-tool tracer classes
 │   └── trace-store.ts        In-memory TTL trace store + pointer-line helper
+├── github-links.ts           github.com blob links from a repo's origin remote
 ├── embeddings.ts             Xenova model wrapper
 ├── cli.ts                    CLI entry point
 └── config.ts                 Repo config loader
