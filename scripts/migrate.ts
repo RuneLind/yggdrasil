@@ -16,7 +16,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import {
   DEFAULT_DATABASE_URL,
   openPostgres,
-  parsePostgresUrl,
+  describeDatabaseTarget,
   resolveCliDatabaseUrl,
   tlsLogLine,
 } from "../src/db/postgres-connection.ts";
@@ -88,8 +88,7 @@ if (import.meta.main) {
   let sql: postgres.Sql;
   try {
     // Host and database only, never credentials.
-    const target = parsePostgresUrl(url);
-    console.log(`Database: ${target.host}:${target.port || "5432"}/${target.database}`);
+    console.log(`Database: ${describeDatabaseTarget(url)}`);
     const opened = openPostgres(url, { max: 1, onnotice: () => {} });
     console.log(tlsLogLine(opened.notes));
     sql = opened.sql;

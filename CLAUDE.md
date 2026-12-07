@@ -26,7 +26,7 @@ bun run start               # MCP server (production)
 bun scripts/nais-entrypoint.ts   # container entrypoint: adopt DB_URL, migrate, check ledger, serve
 ```
 
-Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir). Probes: `/api/live`, `/api/ready` (database answers; add further `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
+Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir). Probes: `/api/live`, `/api/ready` (the database answers `SELECT 1` within 2 s on a connection of its own, replaced after a timeout or error — `src/mcp/readiness.ts`; add further `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
 
 ## Architecture
 
@@ -96,7 +96,7 @@ See `src/tracing/trace.ts` for the `TraceV1` union and per-tool tracer classes, 
 ## Conventions
 
 - Use `bun` not `node` — Bun loads .env automatically
-- Use `postgres` npm package for DB (not Bun.sql), and only through `openPostgres` in `src/db/postgres-connection.ts` (it turns NAIS's `ssl*` URL parameters into a TLS config; a test pins that no other file in `src/`, `scripts/` or `tests/` calls `postgres(` or imports a value from `postgres`)
+- Use `postgres` npm package for DB (not Bun.sql), and only through `openPostgres` in `src/db/postgres-connection.ts` (it turns NAIS's `ssl*` URL parameters into a TLS config; a test pins that no other file in `src/`, `scripts/` or `tests/` calls `postgres(` or imports a value from `postgres` by a static import, `require("postgres")` or a string-literal `import("postgres")`; it does not catch subpath imports, template-literal dynamic imports or `createRequire`)
 - Use `web-tree-sitter` (WASM), not native `tree-sitter`
 - Database tables prefixed with `ci_` (code intelligence)
 - Embeddings: configurable model via EMBEDDING_MODEL env var (default 384-dim)
@@ -157,7 +157,8 @@ src/
 │   ├── symbols.ts           — ci_symbols CRUD + search
 │   └── edges.ts             — ci_edges CRUD + traversal
 ├── mcp/
-│   └── server.ts            — MCP server (streamable-http) + /api/trace/<id> endpoint
+│   ├── server.ts            — MCP server (streamable-http) + /api/trace/<id> endpoint
+│   └── readiness.ts         — /api/ready's database check (shared, bounded, reconnecting)
 ├── tracing/
 │   ├── trace.ts             — Tracer + TraceV1 schema
 │   └── trace-store.ts       — in-memory TTL trace store + pointer-line helper

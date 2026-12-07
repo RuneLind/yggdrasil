@@ -272,13 +272,14 @@ describe("URLs that are not postgres URLs", () => {
     expect(parsePostgresUrl("postgresql://u:pw@h/db").port).toBe("");
   });
 
-  test("migrate --check refuses it and never prints the password", async () => {
+  /** `scripts/migrate.ts --check` with DB_URL set to `dbUrl`, from a cwd with no .env. */
+  async function migrateCheck(dbUrl: string) {
     const { mkdtempSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { tmpdir } = await import("node:os");
     // A cwd with no .env, so Bun cannot load a DATABASE_URL that wins over DB_URL.
     const cwd = mkdtempSync(join(tmpdir(), "ygg-migrate-"));
-    const env: Record<string, string | undefined> = { ...process.env, DB_URL: SCHEMELESS };
+    const env: Record<string, string | undefined> = { ...process.env, DB_URL: dbUrl };
     delete env.DATABASE_URL;
     const child = Bun.spawn(
       [process.execPath, join(import.meta.dir, "..", "scripts/migrate.ts"), "--check"],
@@ -291,10 +292,61 @@ describe("URLs that are not postgres URLs", () => {
       child.exited,
     ]);
     clearTimeout(timer);
+    return { out, err, code };
+  }
+
+  test("migrate --check refuses it and never prints the password", async () => {
+    const { out, err, code } = await migrateCheck(SCHEMELESS);
     expect(out + err).not.toContain("s3cretpw");
     expect(err).toContain("Cannot use this database URL");
     expect(code).toBe(1);
   }, 20_000);
+
+  // `postgres:` with no `//` parses as an opaque path holding the credentials,
+  // and postgres.js then dials its localhost default.
+  const NO_SLASHES = ["postgres:ygg:s3cretpw@10.9.9.9:5432/ygg", "postgresql:/ygg:s3cretpw@10.9.9.9:5432/ygg"];
+
+  test("a postgres scheme without // is refused without echoing the password", () => {
+    for (const raw of NO_SLASHES) {
+      let message = "";
+      try {
+        parsePostgresUrl(raw);
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message, raw).toContain("postgres://");
+      expect(message, raw).not.toContain("s3cretpw");
+    }
+  });
+
+  test("the unix-socket form with an empty host is still accepted", () => {
+    expect(parsePostgresUrl("postgres:///ygg?host=/var/run/postgresql").database).toBe("ygg");
+  });
+
+  test("migrate --check refuses a postgres scheme without // and never prints the password", async () => {
+    for (const raw of NO_SLASHES) {
+      const { out, err, code } = await migrateCheck(raw);
+      expect(out + err, raw).not.toContain("s3cretpw");
+      expect(err, raw).toContain("Cannot use this database URL");
+      expect(code, raw).toBe(1);
+    }
+  }, 40_000);
+
+  test("migrate --check never prints a password holding an unencoded / or #", async () => {
+    // The `/` or `#` ends the authority early: the URL parser reads `ygg:5432`
+    // as host and port and puts the password and the real host in the path or
+    // the fragment.
+    for (const raw of [
+      "postgres://ygg:5432/s3cretpw@127.0.0.1:1/ygg",
+      "postgres://ygg:5432#s3cretpw@127.0.0.1:1/ygg",
+    ]) {
+      const { out, err } = await migrateCheck(raw);
+      expect(out + err, raw).not.toContain("s3cretpw");
+      // The leading digits of the password must not print as a port either.
+      expect(out + err, raw).not.toContain("ygg:5432");
+      expect(out, raw).toContain("Database:");
+    }
+  }, 40_000);
 });
 
 describe("openPostgres wiring", () => {
@@ -347,7 +399,8 @@ describe("call sites", () => {
    *
    * Two rules, because a call alone can be renamed: no file but the module
    * itself may import a VALUE from the driver (an aliased default import, a
-   * namespace import, `require`, a dynamic import — `import type` is fine),
+   * namespace import, `require("postgres")`, `import("postgres")` with a
+   * string literal — `import type` is fine),
    * and no file may call `postgres(`. Tests are walked too: they dial the
    * test database through `openPostgres` like everything else.
    *
@@ -382,7 +435,9 @@ describe("call sites", () => {
     return found;
   };
 
-  test("the scanner catches every way to get at the driver", () => {
+  // Not caught: subpath imports (`postgres/…`), template-literal dynamic
+  // imports and `createRequire`.
+  test("the scanner catches static, require and string-literal dynamic imports of the driver, and calls", () => {
     const q = '"' + "postgres" + '"';
     expect(offendingLines(`import pg from ${q};\nconst db = pg(url);`)).toHaveLength(1);
     expect(offendingLines(`import * as pg from ${q};`)).toHaveLength(1);

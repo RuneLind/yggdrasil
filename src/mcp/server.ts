@@ -12,7 +12,8 @@ import { findSymbolByQualifiedName, getSymbolsByFile } from "../db/symbols.ts";
 import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
 import { edgeBuckets } from "../search/symbol-context.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
-import { dbTlsNotes, sql } from "../db/connection.ts";
+import { dbTlsNotes, openReadinessClient, sql } from "../db/connection.ts";
+import { sharedDatabaseCheck, type ReadinessCheck } from "./readiness.ts";
 import { tlsLogLine } from "../db/postgres-connection.ts";
 import {
   SearchTracer,
@@ -548,35 +549,16 @@ return server;
 
 // --- Start server ---
 
-/** A readiness check: `null` when satisfied, else a short reason. */
-export type ReadinessCheck = () => Promise<string | null>;
+export type { ReadinessCheck } from "./readiness.ts";
 
 /** How long /api/ready waits for the database; the probe's timeoutSeconds must exceed it. */
 export const READY_DB_TIMEOUT_MS = 2_000;
 
-// The one readiness query in flight. Probes that arrive while it is pending
-// share it, so a stuck database holds one pool connection, not one per probe.
-let readinessQuery: Promise<string | null> | null = null;
-
 /** PR 1's readiness: the database answers `SELECT 1` within READY_DB_TIMEOUT_MS. */
-export const databaseAnswers: ReadinessCheck = () => {
-  readinessQuery ??= (async () => {
-    try {
-      await sql`SELECT 1`;
-      return null;
-    } catch (e) {
-      console.error("[yggdrasil] readiness: database did not answer:", e instanceof Error ? e.message : e);
-      return "database unreachable";
-    } finally {
-      readinessQuery = null;
-    }
-  })();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<string>((resolve) => {
-    timer = setTimeout(() => resolve("database timeout"), READY_DB_TIMEOUT_MS);
-  });
-  return Promise.race([readinessQuery, timeout]).finally(() => clearTimeout(timer));
-};
+export const databaseAnswers: ReadinessCheck = sharedDatabaseCheck(
+  () => openReadinessClient(READY_DB_TIMEOUT_MS / 1000),
+  READY_DB_TIMEOUT_MS,
+);
 
 /**
  * Start the HTTP server: MCP on /mcp, liveness on /api/live, readiness on

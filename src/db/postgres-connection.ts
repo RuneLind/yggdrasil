@@ -112,16 +112,19 @@ export interface ParsedPostgresUrl {
  */
 export function parsePostgresUrl(raw: string): ParsedPostgresUrl {
   // Neither error below may quote `raw`: it carries the password, and the
-  // caller prints the message. The runtime's own `new URL` error does quote it.
+  // caller prints the message. Bun 1.3.10's own `new URL` error quotes its
+  // input for some malformed strings (those without an `@`, as measured).
   let url: URL;
   try {
     url = new URL(repairDoubleQuestionMark(raw));
   } catch {
     throw new Error("The database URL cannot be parsed as a URL.");
   }
-  // A scheme-less `user:pw@host/db` parses with `user:` as the scheme and the
-  // password in the path; postgres.js then dials its localhost default.
-  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+  // A scheme-less `user:pw@host/db` parses with `user:` as the scheme, and
+  // `postgres:user:pw@host/db` (no `//`) as an opaque path; either way the
+  // password lands in the path and postgres.js dials its localhost default.
+  // Checked on the raw string: `url.protocol` is `postgres:` in the second case.
+  if (!POSTGRES_SCHEME.test(raw.trimStart())) {
     throw new Error("The database URL must start with postgres:// or postgresql://.");
   }
 
@@ -204,6 +207,25 @@ function safeDecode(s: string): string {
  * and drop a second one immediately after it. Everything to the right is left
  * exactly as written.
  */
+const POSTGRES_SCHEME = /^postgres(ql)?:\/\//i;
+
+/**
+ * `host:port/database` for a log line, or a fixed note when the URL has an
+ * `@` after its authority. That `@` means a password with an unencoded `/`,
+ * `?` or `#` ended the authority early, so the parsed host, port and path hold
+ * pieces of the credentials (`postgres://u:5432/pw@h/db` parses as host `u`,
+ * port `5432`, path `/pw@h/db`). Throws what parsePostgresUrl throws.
+ */
+export function describeDatabaseTarget(raw: string): string {
+  const target = parsePostgresUrl(raw);
+  const afterScheme = raw.trimStart().replace(POSTGRES_SCHEME, "");
+  const authorityEnd = afterScheme.search(/[/?#]/);
+  if (authorityEnd !== -1 && afterScheme.slice(authorityEnd).includes("@")) {
+    return "(not shown: the URL has an '@' after its host; percent-encode '/', '?' and '#' in the password)";
+  }
+  return `${target.host}:${target.port || "5432"}/${target.database}`;
+}
+
 function repairDoubleQuestionMark(raw: string): string {
   const q = raw.indexOf("?");
   if (q === -1 || raw[q + 1] !== "?") return raw;

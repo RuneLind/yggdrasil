@@ -7,7 +7,8 @@ import { join } from "node:path";
  *
  * - the pool's URL follows `DATABASE_URL || DB_URL || default`;
  * - /api/ready answers 503 within its bound when the database accepts TCP but
- *   never answers, and does not open a connection per probe.
+ *   never answers, closes the connection it gave up on before the next probe
+ *   opens a fresh one, so a stuck database never holds more than one.
  *
  * Neither needs a real Postgres.
  */
@@ -56,15 +57,21 @@ describe("src/db/connection.ts pool URL", () => {
 
 describe("/api/ready against a database that never answers", () => {
   // Accepts TCP and stays silent, as a paused database does.
-  const accepted: unknown[] = [];
+  let accepted = 0;
+  let open = 0;
+  let maxOpen = 0;
   const silent = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: {
-      open(sock) {
-        accepted.push(sock);
+      open() {
+        accepted++;
+        maxOpen = Math.max(maxOpen, ++open);
       },
       data() {},
+      close() {
+        open--;
+      },
     },
   });
   const port = freePort();
@@ -85,7 +92,7 @@ describe("/api/ready against a database that never answers", () => {
     silent.stop(true);
   });
 
-  test("answers 503 database timeout within 3 s, holding one connection across probes", async () => {
+  test("answers 503 database timeout within 3 s, retrying on a fresh connection and holding at most one", async () => {
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       try {
@@ -102,7 +109,11 @@ describe("/api/ready against a database that never answers", () => {
       expect(await res.json()).toEqual({ status: "not ready", reasons: ["database timeout"] });
       expect(elapsed).toBeLessThan(3_000);
     }
-    // Three probes against a stuck database open one connection, not three.
-    expect(accepted.length).toBe(1);
+    // Each probe gives up on its connection and the next starts over on a new
+    // one; the abandoned ones are closed, so they never pile up.
+    expect(accepted).toBe(3);
+    await Bun.sleep(200);
+    expect(open).toBe(0);
+    expect(maxOpen).toBe(1);
   }, 30_000);
 });
