@@ -15,7 +15,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "postgres": "^3.4.9",
     "web-tree-sitter": "^0.26.13",
@@ -30,6 +29,9 @@
   },
   "overrides": {
     "protobufjs": "^7.6.6",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "cross-spawn": "^7.1.1",
+    "hono": "^4.13.16",
+    "@hono/node-server": "^2.1.6"
   }
 }

@@ -23,7 +23,10 @@ bun run index --no-embed <repo-path>   # Skip embedding for fast iteration
 bun run embed               # Backfill embeddings for any symbols missing one
 bun run dev                 # MCP server with --watch
 bun run start               # MCP server (production)
+bun scripts/nais-entrypoint.ts   # container entrypoint: adopt DB_URL, migrate, check ledger, serve
 ```
+
+Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir). Probes: `/api/live`, `/api/ready` (latched, `latchedReadiness` in `src/mcp/server.ts`: 503 `starting`/`database unreachable` until one `SELECT 1` on the server's pool answers after boot, retried with each attempt bounded at 2 s and one in flight at a time; then 200 for the life of the process, no further query; add further latched `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
 
 ## Architecture
 
@@ -93,7 +96,7 @@ See `src/tracing/trace.ts` for the `TraceV1` union and per-tool tracer classes, 
 ## Conventions
 
 - Use `bun` not `node` — Bun loads .env automatically
-- Use `postgres` npm package for DB (not Bun.sql)
+- Use `postgres` npm package for DB (not Bun.sql), and only through `openPostgres` in `src/db/postgres-connection.ts` (it turns NAIS's `ssl*` URL parameters into a TLS config; a test pins that no other file in `src/`, `scripts/` or `tests/` calls `postgres(` or imports a value from `postgres` by a static import, `require("postgres")` or a string-literal `import("postgres")`; it does not catch subpath imports, template-literal dynamic imports or `createRequire`)
 - Use `web-tree-sitter` (WASM), not native `tree-sitter`
 - Database tables prefixed with `ci_` (code intelligence)
 - Embeddings: configurable model via EMBEDDING_MODEL env var (default 384-dim)
@@ -147,13 +150,14 @@ src/
 │   ├── detect-changes.ts    — git diff → affected symbols
 │   └── container-rule.ts    — tree-sitter node kinds for detect_changes' container rule
 ├── db/
-│   ├── connection.ts        — postgres connection
+│   ├── connection.ts        — postgres pool (built from DATABASE_URL at module load)
+│   ├── postgres-connection.ts — NAIS URL → postgres.js TLS options; DATABASE_URL || DB_URL
 │   ├── repos.ts             — ci_repos CRUD
 │   ├── files.ts             — ci_files CRUD
 │   ├── symbols.ts           — ci_symbols CRUD + search
 │   └── edges.ts             — ci_edges CRUD + traversal
 ├── mcp/
-│   └── server.ts            — MCP server (streamable-http) + /api/trace/<id> endpoint
+│   └── server.ts            — MCP server (streamable-http), probes, /api/trace/<id> endpoint
 ├── tracing/
 │   ├── trace.ts             — Tracer + TraceV1 schema
 │   └── trace-store.ts       — in-memory TTL trace store + pointer-line helper

@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { resolve, sep } from "node:path";
+import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import { hybridSearch } from "../search/hybrid-search.ts";
 import { analyzeImpact } from "../search/impact.ts";
@@ -11,7 +12,8 @@ import { findSymbolByQualifiedName, getSymbolsByFile } from "../db/symbols.ts";
 import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
 import { edgeBuckets } from "../search/symbol-context.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
-import { sql } from "../db/connection.ts";
+import { dbTlsNotes, sql } from "../db/connection.ts";
+import { tlsLogLine } from "../db/postgres-connection.ts";
 import {
   SearchTracer,
   ImpactTracer,
@@ -22,6 +24,8 @@ import {
 import { defaultTraceStore, pointerModeEnabled, tracePointerLine } from "../tracing/trace-store.ts";
 
 const PORT = parseInt(process.env.YGGDRASIL_PORT ?? "9130", 10);
+// Loopback by default; the pod sets 0.0.0.0 so the kubelet probes and muninn reach it.
+const HOST = process.env.YGGDRASIL_HOST || "127.0.0.1";
 
 /** Construct a tracer iff tracing is requested and pointer mode is enabled (the only supported wire format). */
 function gateTracer<T>(traceArg: boolean | undefined, ctor: () => T): T | undefined {
@@ -46,9 +50,7 @@ function jsonResponseWithTrace(data: unknown, tracer: { toJSON(): unknown } | un
  * climbs, sibling-dir prefix collisions). Returns null on escape so the tool can reject
  * without touching the file. Containment is checked on the normalized absolute path.
  *
- * NOTE: this is lexical only — it does NOT resolve symlinks, so a symlink committed
- * inside the repo that points outside it would still pass. Closing that needs a
- * realpath check (tracked as a follow-up); the reported caller-input traversal is closed.
+ * Lexical only — symlinks are not resolved here; `realSourcePath` adds that check.
  */
 export function resolveSourcePath(repoPath: string, filePath: string): string | null {
   // A NUL byte passes the lexical containment check but makes Bun.file()/fs throw
@@ -60,6 +62,50 @@ export function resolveSourcePath(repoPath: string, filePath: string): string | 
   // path resolved to the repo dir itself — not a file — so reject that too.
   if (!full.startsWith(root + sep)) return null;
   return full;
+}
+
+/**
+ * `resolveSourcePath` plus a realpath check: the file's real path must lie inside
+ * the repo root's real path, so a symlink in a repo cannot reach `/etc/passwd`,
+ * `/proc/self/environ` or a mounted certificate.
+ */
+export async function realSourcePath(
+  repoPath: string,
+  filePath: string,
+): Promise<{ path: string } | { error: "escape" | "missing" }> {
+  const lexical = resolveSourcePath(repoPath, filePath);
+  if (!lexical) return { error: "escape" };
+  let root: string;
+  let real: string;
+  try {
+    root = await realpath(repoPath);
+    real = await realpath(lexical);
+  } catch {
+    return { error: "missing" };
+  }
+  if (!real.startsWith(root + sep)) return { error: "escape" };
+  return { path: real };
+}
+
+/**
+ * ripgrep's arguments for search_pattern, without the paths. The pattern goes
+ * after `-e`, so a pattern such as `--pre=/bin/cat` is searched for, never read
+ * as a flag; the caller appends `--` before the repo paths.
+ */
+export function rgArgs(opts: {
+  pattern: string;
+  pathGlob?: string;
+  contextLines: number;
+  maxResults: number;
+}): string[] {
+  const args = [
+    "--json",
+    "-C", String(opts.contextLines),
+    "--max-count", String(opts.maxResults * 2), // per-file cap, we trim total later
+  ];
+  if (opts.pathGlob) args.push("--glob", opts.pathGlob);
+  args.push("-e", opts.pattern);
+  return args;
 }
 
 /**
@@ -283,10 +329,16 @@ server.tool(
     `;
     if (!repoRow) return textResponse(`Repository not found: ${repoName}`);
 
-    const fullPath = resolveSourcePath(repoRow.path, filePath);
-    if (!fullPath) return textResponse(`Path escapes repository: ${filePath}`);
-    const file = Bun.file(fullPath);
+    const resolved = await realSourcePath(repoRow.path, filePath);
     // Report the caller-supplied relative path, never the absolute server path.
+    if ("error" in resolved) {
+      return textResponse(
+        resolved.error === "escape"
+          ? `Path escapes repository: ${filePath}`
+          : `File not found: ${repoName}/${filePath}`,
+      );
+    }
+    const file = Bun.file(resolved.path);
     if (!await file.exists()) return textResponse(`File not found: ${repoName}/${filePath}`);
 
     const source = await file.text();
@@ -340,17 +392,10 @@ server.tool(
     }
     if (repos.length === 0) return textResponse("No indexed repositories found" + maybeAppendTracePointer(tracer));
 
-    const args = [
-      "--json",
-      "-C", String(context_lines),
-      "--max-count", String(max_results * 2), // per-file cap, we trim total later
-    ];
-    if (path_glob) {
-      args.push("--glob", path_glob);
-    }
+    const args = rgArgs({ pattern, pathGlob: path_glob, contextLines: context_lines, maxResults: max_results });
     // Capture invocation BEFORE appending repo paths so the trace stays compact.
-    tracer?.setInvocation([...args, pattern], repos.map((r) => r.name));
-    args.push(pattern, ...repos.map(r => r.path));
+    tracer?.setInvocation(args, repos.map((r) => r.name));
+    args.push("--", ...repos.map(r => r.path));
 
     const tRgStart = performance.now();
     const proc = Bun.spawn(["rg", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -502,17 +547,164 @@ return server;
 }
 
 // --- Start server ---
-function startServer() {
+
+/**
+ * One condition the pod needs before it takes traffic. /api/ready latches: each
+ * check is retried until it first passes, then never called again, and once
+ * every check has passed /api/ready answers 200 for the life of the process.
+ */
+export interface ReadinessCheck {
+  /** What /api/ready says while the check has not passed, e.g. "database unreachable". */
+  reason: string;
+  /** Resolves true once satisfied. A throw or rejection counts as not yet and goes to the log. */
+  passed: () => Promise<boolean>;
+}
+
+export interface LatchedReadiness {
+  /** Start retrying every check; returns at once. */
+  start(): void;
+  /** Stop retrying (SIGTERM). */
+  stop(): void;
+  /** `[]` once every check has passed; otherwise the reasons, "starting" before a check's first attempt ends. */
+  reasons(): string[];
+}
+
+/**
+ * Retry each check until it first passes, each attempt bounded by
+ * `attemptTimeoutMs`, with `pauseMs` between attempts. An attempt that times out
+ * is not abandoned: the next one starts only after it settles, so a stuck check
+ * never has more than one call in flight.
+ */
+export function latchedReadiness(
+  checks: ReadinessCheck[],
+  opts: { attemptTimeoutMs: number; pauseMs: number },
+): LatchedReadiness {
+  const state: (string | null)[] = checks.map(() => "starting");
+  let stopped = false;
+
+  async function retry(check: ReadinessCheck, i: number) {
+    while (!stopped) {
+      let call: Promise<boolean>;
+      try {
+        call = Promise.resolve(check.passed());
+      } catch (e) {
+        call = Promise.reject(e);
+      }
+      const settled = call.then(
+        () => {},
+        () => {},
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<"timeout">((r) => {
+        timer = setTimeout(() => r("timeout"), opts.attemptTimeoutMs);
+      });
+      let outcome: boolean | "timeout";
+      try {
+        outcome = await Promise.race([call, timedOut]);
+      } catch (e) {
+        console.error(`[yggdrasil] readiness: ${check.reason}:`, e);
+        outcome = false;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (outcome === true) {
+        state[i] = null;
+        return;
+      }
+      if (outcome === "timeout") {
+        console.error(`[yggdrasil] readiness: ${check.reason}: no answer within ${opts.attemptTimeoutMs} ms`);
+      }
+      state[i] = check.reason;
+      await Promise.all([settled, Bun.sleep(opts.pauseMs)]);
+    }
+  }
+
+  return {
+    start() {
+      checks.forEach((check, i) =>
+        retry(check, i).catch((e) => console.error("[yggdrasil] readiness: retry loop failed:", e)),
+      );
+    },
+    stop() {
+      stopped = true;
+    },
+    reasons() {
+      return [...new Set(state.filter((r): r is string => r !== null))];
+    },
+  };
+}
+
+/**
+ * PR 1's boot check: one `SELECT 1` on the server's own pool answers. A timed-out
+ * query stays on its pool connection until postgres.js gives up on it: the
+ * connect timeout (10 s) for a server that never answers the handshake, TCP
+ * keepalive for a socket that dies mid-query. The latch keeps it to one at a time.
+ */
+export const databaseAnswers: ReadinessCheck = {
+  reason: "database unreachable",
+  passed: async () => {
+    await sql`SELECT 1`;
+    return true;
+  },
+};
+
+/** Readiness check pacing: each attempt bounded, then a pause before the next. */
+export const READY_ATTEMPT_TIMEOUT_MS = 2_000;
+export const READY_RETRY_PAUSE_MS = 1_000;
+
+/** The body and status /api/ready answers with. */
+export function readinessResponse(readiness: LatchedReadiness): Response {
+  let reasons: string[];
+  try {
+    reasons = readiness.reasons();
+  } catch (e) {
+    console.error("[yggdrasil] readiness:", e);
+    reasons = ["readiness check failed"];
+  }
+  return reasons.length === 0
+    ? Response.json({ status: "ready" })
+    : Response.json({ status: "not ready", reasons }, { status: 503 });
+}
+
+/**
+ * Start the HTTP server: MCP on /mcp, liveness on /api/live, readiness on
+ * /api/ready (latched: 200 once every check in `readinessChecks` has passed once),
+ * traces on /api/trace/<id>. Registers a SIGTERM handler that stops the server
+ * (cutting open MCP streams), ends the pool and exits 0.
+ */
+export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
+  const readiness = latchedReadiness(opts.readinessChecks ?? [databaseAnswers], {
+    attemptTimeoutMs: READY_ATTEMPT_TIMEOUT_MS,
+    pauseMs: READY_RETRY_PAUSE_MS,
+  });
   // Create a new McpServer + transport per session so multiple clients can connect
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>();
 
-  Bun.serve({
+  const httpServer = Bun.serve({
+    hostname: HOST,
     port: PORT,
+    // Bun's default (10 s) cuts any tool call slower than that. The MCP SDK writes
+    // an SSE keepalive every 15 s, which resets this timer, so it must exceed 15.
+    idleTimeout: 60,
+    // Never serve Bun's dev error page (stack, paths, message) on an unexpected throw.
+    development: false,
+    error(e) {
+      console.error("[yggdrasil] request failed:", e);
+      return Response.json({ error: "internal error" }, { status: 500 });
+    },
     async fetch(req) {
       const url = new URL(req.url);
 
       if (url.pathname === "/health") {
         return Response.json({ status: "ok", tools: TOOL_COUNT });
+      }
+
+      if (url.pathname === "/api/live") {
+        return Response.json({ status: "alive" });
+      }
+
+      if (url.pathname === "/api/ready") {
+        return readinessResponse(readiness);
       }
 
       if (url.pathname.startsWith("/api/trace/")) {
@@ -528,10 +720,18 @@ function startServer() {
         return new Response("Not found", { status: 404 });
       }
 
-      // Check for existing session
+      // A session id the server does not know (expired, or from before a restart)
+      // gets 404, as the MCP spec says, so the client starts a new session.
       const sessionId = req.headers.get("mcp-session-id");
-      if (sessionId && sessions.has(sessionId)) {
-        return sessions.get(sessionId)!.handleRequest(req);
+      if (sessionId) {
+        const existing = sessions.get(sessionId);
+        if (!existing) {
+          return Response.json(
+            { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null },
+            { status: 404 },
+          );
+        }
+        return existing.handleRequest(req);
       }
 
       // New session: create fresh server + transport
@@ -553,7 +753,25 @@ function startServer() {
     },
   });
 
-  console.log(`[yggdrasil] MCP server listening on http://127.0.0.1:${PORT}/mcp`);
+  process.once("SIGTERM", async () => {
+    console.log("[yggdrasil] SIGTERM: stopping");
+    readiness.stop();
+    try {
+      // `true` closes active connections too, so a client's open MCP stream
+      // does not hold the stop.
+      await httpServer.stop(true);
+      await sql.end({ timeout: 5 });
+    } catch (e) {
+      console.error("[yggdrasil] shutdown error:", e);
+    } finally {
+      process.exit(0);
+    }
+  });
+
+  console.log(`[yggdrasil] ${tlsLogLine([...dbTlsNotes])}`);
+  console.log(`[yggdrasil] MCP server listening on http://${httpServer.hostname}:${httpServer.port}/mcp`);
+  readiness.start();
+  return httpServer;
 }
 
 // Only bind the port when run as the entry point — importing this module (e.g. in
