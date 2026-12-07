@@ -26,7 +26,7 @@ bun run start               # MCP server (production)
 bun scripts/nais-entrypoint.ts   # container entrypoint: adopt DB_URL, migrate, check ledger, serve
 ```
 
-Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir). Probes: `/api/live`, `/api/ready` (the database answers `SELECT 1` within 2 s on a connection of its own, replaced after a timeout or error — `src/mcp/readiness.ts`; add further `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
+Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir). Probes: `/api/live`, `/api/ready` (latched, `latchedReadiness` in `src/mcp/server.ts`: 503 `starting`/`database unreachable` until one `SELECT 1` on the server's pool answers after boot, retried with each attempt bounded at 2 s and one in flight at a time; then 200 for the life of the process, no further query; add further latched `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
 
 ## Architecture
 
@@ -157,8 +157,7 @@ src/
 │   ├── symbols.ts           — ci_symbols CRUD + search
 │   └── edges.ts             — ci_edges CRUD + traversal
 ├── mcp/
-│   ├── server.ts            — MCP server (streamable-http) + /api/trace/<id> endpoint
-│   └── readiness.ts         — /api/ready's database check (shared, bounded, reconnecting)
+│   └── server.ts            — MCP server (streamable-http), probes, /api/trace/<id> endpoint
 ├── tracing/
 │   ├── trace.ts             — Tracer + TraceV1 schema
 │   └── trace-store.ts       — in-memory TTL trace store + pointer-line helper

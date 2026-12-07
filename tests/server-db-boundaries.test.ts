@@ -1,4 +1,5 @@
-import { describe, test, expect, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import type { Subprocess, TCPSocketListener } from "bun";
 import { join } from "node:path";
 
 /**
@@ -6,9 +7,9 @@ import { join } from "node:path";
  * process because src/db/connection.ts builds its pool when it loads:
  *
  * - the pool's URL follows `DATABASE_URL || DB_URL || default`;
- * - /api/ready answers 503 within its bound when the database accepts TCP but
- *   never answers, closes the connection it gave up on before the next probe
- *   opens a fresh one, so a stuck database never holds more than one.
+ * - before the boot check answers, /api/ready says 503 `starting`, then
+ *   `database unreachable` once an attempt has timed out, and a database that
+ *   accepts TCP but never answers holds one connection, not one per probe.
  *
  * Neither needs a real Postgres.
  */
@@ -60,60 +61,65 @@ describe("/api/ready against a database that never answers", () => {
   let accepted = 0;
   let open = 0;
   let maxOpen = 0;
-  const silent = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: {
-      open() {
-        accepted++;
-        maxOpen = Math.max(maxOpen, ++open);
+  let silent: TCPSocketListener<undefined>;
+  let server: Subprocess<"ignore", "ignore", "ignore">;
+  let port = 0;
+
+  beforeAll(() => {
+    silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open() {
+          accepted++;
+          maxOpen = Math.max(maxOpen, ++open);
+        },
+        data() {},
+        close() {
+          open--;
+        },
       },
-      data() {},
-      close() {
-        open--;
-      },
-    },
-  });
-  const port = freePort();
-  const server = Bun.spawn([process.execPath, join(ROOT, "src/mcp/server.ts")], {
-    cwd: ROOT,
-    env: baseEnv({
-      DATABASE_URL: `postgresql://u:p@127.0.0.1:${silent.port}/silent`,
-      YGGDRASIL_PORT: String(port),
-    }),
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "ignore",
+    });
+    port = freePort();
+    server = Bun.spawn([process.execPath, join(ROOT, "src/mcp/server.ts")], {
+      cwd: ROOT,
+      env: baseEnv({
+        DATABASE_URL: `postgresql://u:p@127.0.0.1:${silent.port}/silent`,
+        YGGDRASIL_PORT: String(port),
+      }),
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
   });
 
   afterAll(async () => {
-    server.kill("SIGKILL");
-    await server.exited;
-    silent.stop(true);
+    server?.kill("SIGKILL");
+    await server?.exited;
+    silent?.stop(true);
   });
 
-  test("answers 503 database timeout within 3 s, retrying on a fresh connection and holding at most one", async () => {
-    const deadline = Date.now() + 15_000;
+  test("answers 503 starting, then database unreachable, holding at most one connection", async () => {
+    const t0 = Date.now();
+    const deadline = t0 + 15_000;
     while (Date.now() < deadline) {
       try {
         if ((await fetch(`http://127.0.0.1:${port}/api/live`)).ok) break;
       } catch {}
-      await Bun.sleep(100);
+      await Bun.sleep(50);
     }
+    const first = await fetch(`http://127.0.0.1:${port}/api/ready`);
+    expect(first.status).toBe(503);
+    expect(await first.json()).toEqual({ status: "not ready", reasons: ["starting"] });
 
-    for (let i = 0; i < 3; i++) {
-      const t0 = Date.now();
+    // The first attempt times out at 2 s.
+    await Bun.sleep(2_500);
+    for (let i = 0; i < 5; i++) {
       const res = await fetch(`http://127.0.0.1:${port}/api/ready`);
-      const elapsed = Date.now() - t0;
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ status: "not ready", reasons: ["database timeout"] });
-      expect(elapsed).toBeLessThan(3_000);
+      expect(await res.json()).toEqual({ status: "not ready", reasons: ["database unreachable"] });
     }
-    // Each probe gives up on its connection and the next starts over on a new
-    // one; the abandoned ones are closed, so they never pile up.
-    expect(accepted).toBe(3);
-    await Bun.sleep(200);
-    expect(open).toBe(0);
+    expect(accepted).toBe(1);
     expect(maxOpen).toBe(1);
   }, 30_000);
 });

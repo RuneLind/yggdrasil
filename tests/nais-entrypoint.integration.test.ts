@@ -122,9 +122,14 @@ describe.skipIf(!RUN)("scripts/nais-entrypoint.ts on a fresh database", () => {
     expect(versions).toBeGreaterThanOrEqual(10);
   });
 
-  test("liveness and readiness answer 200", async () => {
+  test("liveness answers 200 and readiness latches to 200 once the boot check answers", async () => {
     expect((await fetch(`${base}/api/live`)).status).toBe(200);
-    const ready = await fetch(`${base}/api/ready`);
+    let ready = await fetch(`${base}/api/ready`);
+    const deadline = Date.now() + 5_000;
+    while (ready.status !== 200 && Date.now() < deadline) {
+      await Bun.sleep(100);
+      ready = await fetch(`${base}/api/ready`);
+    }
     expect(ready.status).toBe(200);
     expect(await ready.json()).toEqual({ status: "ready" });
   });

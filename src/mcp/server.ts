@@ -12,8 +12,7 @@ import { findSymbolByQualifiedName, getSymbolsByFile } from "../db/symbols.ts";
 import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
 import { edgeBuckets } from "../search/symbol-context.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
-import { dbTlsNotes, openReadinessClient, sql } from "../db/connection.ts";
-import { sharedDatabaseCheck, type ReadinessCheck } from "./readiness.ts";
+import { dbTlsNotes, sql } from "../db/connection.ts";
 import { tlsLogLine } from "../db/postgres-connection.ts";
 import {
   SearchTracer,
@@ -549,25 +548,135 @@ return server;
 
 // --- Start server ---
 
-export type { ReadinessCheck } from "./readiness.ts";
+/**
+ * One condition the pod needs before it takes traffic. /api/ready latches: each
+ * check is retried until it first passes, then never called again, and once
+ * every check has passed /api/ready answers 200 for the life of the process.
+ */
+export interface ReadinessCheck {
+  /** What /api/ready says while the check has not passed, e.g. "database unreachable". */
+  reason: string;
+  /** Resolves true once satisfied. A throw or rejection counts as not yet and goes to the log. */
+  passed: () => Promise<boolean>;
+}
 
-/** How long /api/ready waits for the database; the probe's timeoutSeconds must exceed it. */
-export const READY_DB_TIMEOUT_MS = 2_000;
+export interface LatchedReadiness {
+  /** Start retrying every check; returns at once. */
+  start(): void;
+  /** Stop retrying (SIGTERM). */
+  stop(): void;
+  /** `[]` once every check has passed; otherwise the reasons, "starting" before a check's first attempt ends. */
+  reasons(): string[];
+}
 
-/** PR 1's readiness: the database answers `SELECT 1` within READY_DB_TIMEOUT_MS. */
-export const databaseAnswers: ReadinessCheck = sharedDatabaseCheck(
-  () => openReadinessClient(READY_DB_TIMEOUT_MS / 1000),
-  READY_DB_TIMEOUT_MS,
-);
+/**
+ * Retry each check until it first passes, each attempt bounded by
+ * `attemptTimeoutMs`, with `pauseMs` between attempts. An attempt that times out
+ * is not abandoned: the next one starts only after it settles, so a stuck check
+ * never has more than one call in flight.
+ */
+export function latchedReadiness(
+  checks: ReadinessCheck[],
+  opts: { attemptTimeoutMs: number; pauseMs: number },
+): LatchedReadiness {
+  const state: (string | null)[] = checks.map(() => "starting");
+  let stopped = false;
+
+  async function retry(check: ReadinessCheck, i: number) {
+    while (!stopped) {
+      let call: Promise<boolean>;
+      try {
+        call = Promise.resolve(check.passed());
+      } catch (e) {
+        call = Promise.reject(e);
+      }
+      const settled = call.then(
+        () => {},
+        () => {},
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<"timeout">((r) => {
+        timer = setTimeout(() => r("timeout"), opts.attemptTimeoutMs);
+      });
+      let outcome: boolean | "timeout";
+      try {
+        outcome = await Promise.race([call, timedOut]);
+      } catch (e) {
+        console.error(`[yggdrasil] readiness: ${check.reason}:`, e);
+        outcome = false;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (outcome === true) {
+        state[i] = null;
+        return;
+      }
+      if (outcome === "timeout") {
+        console.error(`[yggdrasil] readiness: ${check.reason}: no answer within ${opts.attemptTimeoutMs} ms`);
+      }
+      state[i] = check.reason;
+      await Promise.all([settled, Bun.sleep(opts.pauseMs)]);
+    }
+  }
+
+  return {
+    start() {
+      checks.forEach((check, i) =>
+        retry(check, i).catch((e) => console.error("[yggdrasil] readiness: retry loop failed:", e)),
+      );
+    },
+    stop() {
+      stopped = true;
+    },
+    reasons() {
+      return [...new Set(state.filter((r): r is string => r !== null))];
+    },
+  };
+}
+
+/**
+ * PR 1's boot check: one `SELECT 1` on the server's own pool answers. A timed-out
+ * query stays on its pool connection until postgres.js gives up on it: the
+ * connect timeout (10 s) for a server that never answers the handshake, TCP
+ * keepalive for a socket that dies mid-query. The latch keeps it to one at a time.
+ */
+export const databaseAnswers: ReadinessCheck = {
+  reason: "database unreachable",
+  passed: async () => {
+    await sql`SELECT 1`;
+    return true;
+  },
+};
+
+/** Readiness check pacing: each attempt bounded, then a pause before the next. */
+export const READY_ATTEMPT_TIMEOUT_MS = 2_000;
+export const READY_RETRY_PAUSE_MS = 1_000;
+
+/** The body and status /api/ready answers with. */
+export function readinessResponse(readiness: LatchedReadiness): Response {
+  let reasons: string[];
+  try {
+    reasons = readiness.reasons();
+  } catch (e) {
+    console.error("[yggdrasil] readiness:", e);
+    reasons = ["readiness check failed"];
+  }
+  return reasons.length === 0
+    ? Response.json({ status: "ready" })
+    : Response.json({ status: "not ready", reasons }, { status: 503 });
+}
 
 /**
  * Start the HTTP server: MCP on /mcp, liveness on /api/live, readiness on
- * /api/ready (every check in `readinessChecks` must pass), traces on /api/trace/<id>.
- * Registers a SIGTERM handler that stops the server (cutting open MCP streams),
- * ends the pool and exits 0.
+ * /api/ready (latched: 200 once every check in `readinessChecks` has passed once),
+ * traces on /api/trace/<id>. Registers a SIGTERM handler that stops the server
+ * (cutting open MCP streams), ends the pool and exits 0.
  */
 export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
-  const readinessChecks = opts.readinessChecks ?? [databaseAnswers];
+  const readiness = latchedReadiness(opts.readinessChecks ?? [databaseAnswers], {
+    attemptTimeoutMs: READY_ATTEMPT_TIMEOUT_MS,
+    pauseMs: READY_RETRY_PAUSE_MS,
+  });
   // Create a new McpServer + transport per session so multiple clients can connect
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>();
 
@@ -577,6 +686,12 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
     // Bun's default (10 s) cuts any tool call slower than that. The MCP SDK writes
     // an SSE keepalive every 15 s, which resets this timer, so it must exceed 15.
     idleTimeout: 60,
+    // Never serve Bun's dev error page (stack, paths, message) on an unexpected throw.
+    development: false,
+    error(e) {
+      console.error("[yggdrasil] request failed:", e);
+      return Response.json({ error: "internal error" }, { status: 500 });
+    },
     async fetch(req) {
       const url = new URL(req.url);
 
@@ -589,12 +704,7 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
       }
 
       if (url.pathname === "/api/ready") {
-        const reasons = (await Promise.all(readinessChecks.map((check) => check()))).filter(
-          (r): r is string => r !== null,
-        );
-        return reasons.length === 0
-          ? Response.json({ status: "ready" })
-          : Response.json({ status: "not ready", reasons }, { status: 503 });
+        return readinessResponse(readiness);
       }
 
       if (url.pathname.startsWith("/api/trace/")) {
@@ -645,6 +755,7 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
 
   process.once("SIGTERM", async () => {
     console.log("[yggdrasil] SIGTERM: stopping");
+    readiness.stop();
     try {
       // `true` closes active connections too, so a client's open MCP stream
       // does not hold the stop.
@@ -659,6 +770,7 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
 
   console.log(`[yggdrasil] ${tlsLogLine([...dbTlsNotes])}`);
   console.log(`[yggdrasil] MCP server listening on http://${httpServer.hostname}:${httpServer.port}/mcp`);
+  readiness.start();
   return httpServer;
 }
 

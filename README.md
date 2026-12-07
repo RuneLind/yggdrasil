@@ -462,7 +462,7 @@ The default embedding model supports Norwegian and other non-English identifiers
 
 ### HTTP endpoints
 
-Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness: 200 when the database answers, else 503 with the reasons), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM the server closes open connections, ends the database pool and exits 0.
+Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness, latched: 503 `starting` or `database unreachable` until one `SELECT 1` on the server's pool has answered after boot, then 200 for the life of the process with no further database query; a later database outage shows as tool errors, not an unready pod), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM the server closes open connections, ends the database pool and exits 0.
 
 ### Container entrypoint
 
