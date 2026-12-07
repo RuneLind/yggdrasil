@@ -1,4 +1,11 @@
-import { pipeline, type FeatureExtractionPipeline } from "@xenova/transformers";
+import { env, pipeline, type FeatureExtractionPipeline } from "@xenova/transformers";
+
+// YGGDRASIL_MODEL_CACHE points the model cache at a directory (the image ships
+// the model there); YGGDRASIL_OFFLINE_MODELS=1 forbids downloads, so a cold pod
+// loads from that cache or fails instead of reaching for huggingface.co. Unset,
+// a laptop checkout keeps the package's default cache and downloads on demand.
+if (process.env.YGGDRASIL_MODEL_CACHE) env.cacheDir = process.env.YGGDRASIL_MODEL_CACHE;
+if (process.env.YGGDRASIL_OFFLINE_MODELS === "1") env.allowRemoteModels = false;
 
 /**
  * Embedding model configuration.

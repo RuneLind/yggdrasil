@@ -446,8 +446,12 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | `postgresql://user:password@127.0.0.1:5432/yggdrasil` | Postgres connection (requires pgvector) |
+| `DATABASE_URL` | `postgresql://muninn:muninn@127.0.0.1:5435/muninn` | Postgres connection (requires pgvector). `sslmode`, `sslcert`, `sslkey` and `sslrootcert` query parameters are read and turned into a TLS client config (the server and migrations log one `Database TLS:` line). |
+| `DB_URL` | _(unset)_ | The name NAIS injects (`envVarPrefix: DB`). `bun run db:migrate` falls back to it when `DATABASE_URL` is unset; `scripts/nais-entrypoint.ts` copies it into `DATABASE_URL`. |
 | `YGGDRASIL_PORT` | `9130` | MCP server port |
+| `YGGDRASIL_HOST` | `127.0.0.1` | Address the server binds. Set `0.0.0.0` in a container. |
+| `YGGDRASIL_OFFLINE_MODELS` | _(off)_ | Set to `1` to forbid model downloads: the embedding model must already be in the cache. |
+| `YGGDRASIL_MODEL_CACHE` | `node_modules/@xenova/transformers/.cache/` | Directory the embedding model is cached in (and, offline, loaded from). |
 | `EMBEDDING_MODEL` | `Xenova/multilingual-e5-small` | HuggingFace model ID (ONNX-compatible) |
 | `EMBEDDING_DIMS` | `384` | Vector dimensions (must match model + DB column) |
 | `YGGDRASIL_TRACE_POINTER` | _(off)_ | Set to `1` to enable trace pointer mode on the four traced tools (`search`, `impact`, `search_pattern`, `detect_changes`). Master switch — without it, the `trace` arg and `YGGDRASIL_TRACE_DEFAULT` are no-ops. |
@@ -455,6 +459,14 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 | `YGGDRASIL_TRACE_TTL_SECONDS` | `600` | How long stored traces live before eviction. |
 
 The default embedding model supports Norwegian and other non-English identifiers. For English-only codebases, `Xenova/all-MiniLM-L6-v2` is faster. For code-optimized search, try `jinaai/jina-embeddings-v2-base-code` (768 dims — requires a schema change).
+
+### HTTP endpoints
+
+Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness: 200 when the database answers, else 503 with the reasons), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM the server closes open connections, ends the database pool and exits 0.
+
+### Container entrypoint
+
+`bun scripts/nais-entrypoint.ts` is the one command a container runs: it adopts `DB_URL` as `DATABASE_URL`, runs `scripts/migrate.ts` (which holds a Postgres advisory lock across the pending list, so two pods rolling out together apply it once), refuses to start unless `schema_migrations` records every file in `db/migrations/` (`bun scripts/migrate.ts --check`), then starts the server. An empty database gets its whole schema on the first boot.
 
 ### MCP client configuration
 
