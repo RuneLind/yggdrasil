@@ -18,7 +18,7 @@ describe("gitDiffArgs", () => {
     expect(gitDiffArgs(["abc"])).toEqual([
       "git", "-c", "core.quotePath=false", "diff",
       "--unified=0", "--inter-hunk-context=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
-      "--no-textconv", "--no-ext-diff", "-M",
+      "--no-textconv", "--no-ext-diff", "--text", "-M",
       "--end-of-options", "abc", "--",
     ]);
   });

@@ -26,7 +26,7 @@ bun run start               # MCP server (production)
 bun scripts/nais-entrypoint.ts   # container entrypoint: adopt DB_URL, migrate, check ledger, serve
 ```
 
-Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir). Probes: `/api/live`, `/api/ready` (latched, `latchedReadiness` in `src/mcp/server.ts`: 503 `starting`/`database unreachable` until one `SELECT 1` on the server's pool answers after boot, retried with each attempt bounded at 2 s and one in flight at a time; then 200 for the life of the process, no further query; add further latched `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
+Server env: `YGGDRASIL_HOST` (default `127.0.0.1`), `YGGDRASIL_PORT` (default `9130`), `YGGDRASIL_OFFLINE_MODELS=1` (no model downloads), `YGGDRASIL_MODEL_CACHE` (model cache dir), `YGGDRASIL_REPOS` (JSON list of public github.com repos the server clones and keeps indexed; unset = no sync, see README § Repo sync), `YGGDRASIL_CLONE_DIR` (default `/tmp/repos`), `YGGDRASIL_SYNC_INTERVAL_SECONDS` (default `600`). Probes: `/api/live`, `/api/ready` (latched, `latchedReadiness` in `src/mcp/server.ts`: 503 `starting`/`database unreachable` until one `SELECT 1` on the server's pool answers after boot, retried with each attempt bounded at 2 s and one in flight at a time; then 200 for the life of the process, no further query; add further latched `ReadinessCheck`s via `startServer({ readinessChecks })`). An unknown `mcp-session-id` gets 404. SIGTERM stops the server (`stop(true)`), ends the pool and exits 0.
 
 ## Architecture
 

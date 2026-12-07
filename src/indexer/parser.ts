@@ -47,6 +47,15 @@ export function parseSource(
   return parserInstance.parse(source);
 }
 
+/**
+ * The text the indexer parses and stores: Postgres text refuses NUL (0x00), so each NUL
+ * becomes a space, which keeps every line and column offset. detect_changes parses diff
+ * sides through it too, so its trees match the index's.
+ */
+export function pgSafeSource(source: string): string {
+  return source.includes("\0") ? source.replaceAll("\0", " ") : source;
+}
+
 export function extensionToLanguage(ext: string): SupportedLanguage | undefined {
   return EXTENSION_MAP[ext];
 }

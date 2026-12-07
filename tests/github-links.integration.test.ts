@@ -251,6 +251,32 @@ describe.skipIf(!RUN)("github.com links pair lines with their commit", () => {
 
     const inverted = await h.tool("read_source", { repo: "demo", path: SVC, start_line: 5, end_line: 4 });
     expect(inverted).toBe("end_line 4 is before start_line 5");
+
+    // The last line is readable on its own; the line after it is refused without a link.
+    const last = await h.tool("read_source", { repo: "demo", path: SVC, start_line: lineCount });
+    expect(last).toMatch(new RegExp(`#L${lineCount}-L${lineCount}\n\n${lineCount}: }$`));
+    const after = await h.tool("read_source", { repo: "demo", path: SVC, start_line: lineCount + 1 });
+    expect(after).toBe(`Line ${lineCount + 1} is past the end of demo/${SVC} (${lineCount} lines)`);
+  });
+
+  test("read_source keeps the last line of a file with no final newline", async () => {
+    const path = "NoFinalNewline.txt";
+    await writeFile(join(work, path), "first\nlast");
+    try {
+      const out = await h.tool("read_source", { repo: "demo", path });
+      expect(out).toMatch(/#L1-L2\n\n1: first\n2: last$/);
+    } finally {
+      await rm(join(work, path));
+    }
+  });
+
+  test("read_source refuses a fractional line number", async () => {
+    const res = await h.mcp({
+      jsonrpc: "2.0", id: h.nextId++, method: "tools/call",
+      params: { name: "read_source", arguments: { repo: "demo", path: SVC, start_line: 1.5 } },
+    });
+    expect(JSON.stringify(res)).not.toContain("1.5:");
+    expect(res.result?.isError ?? res.error !== undefined).toBe(true);
   });
 
   test("after a restart with the source tree gone, search results keep correct links", async () => {

@@ -1,5 +1,5 @@
 import { walkRepo } from "./file-walker.ts";
-import { initParser, loadLanguage, parseSource, type SupportedLanguage } from "./parser.ts";
+import { initParser, loadLanguage, parseSource, pgSafeSource, type SupportedLanguage } from "./parser.ts";
 import { extractSymbols, buildQualifiedNames, toSymbolInserts, buildParentLinks } from "./symbol-extractor.ts";
 import { extractCallGraph } from "./call-graph.ts";
 import { storeImports, resolveImports, deleteImportEdges } from "./import-resolver.ts";
@@ -342,12 +342,4 @@ async function getHeadCommit(repoPath: string): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-/**
- * Every text the indexer stores comes from the source, and Postgres text refuses NUL
- * (0x00). A space keeps every line and column offset the parse reports.
- */
-export function pgSafeSource(source: string): string {
-  return source.includes("\0") ? source.replaceAll("\0", " ") : source;
 }

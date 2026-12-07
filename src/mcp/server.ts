@@ -410,8 +410,8 @@ server.tool(
   {
     repo: z.string().describe("Repository name"),
     path: z.string().describe("File path relative to repo root"),
-    start_line: z.number().optional().describe("Start line (1-based, default: beginning)"),
-    end_line: z.number().optional().describe("End line (1-based, default: end of file)"),
+    start_line: z.number().int().optional().describe("Start line (1-based, default: beginning)"),
+    end_line: z.number().int().optional().describe("End line (1-based, default: end of file)"),
   },
   async ({ repo: repoName, path: filePath, start_line, end_line }) => {
     const [repoRow] = await sql<{ path: string }[]>`
