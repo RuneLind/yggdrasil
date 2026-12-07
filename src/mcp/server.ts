@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import { hybridSearch } from "../search/hybrid-search.ts";
@@ -22,6 +23,9 @@ import {
   shouldTrace,
 } from "../tracing/trace.ts";
 import { defaultTraceStore, pointerModeEnabled, tracePointerLine } from "../tracing/trace-store.ts";
+import { githubBaseFor, githubBlobUrl, headCommit } from "../github-links.ts";
+import type { RepoSync } from "../sync/repo-sync.ts";
+import { repoSyncFromEnv } from "../sync/from-env.ts";
 
 const PORT = parseInt(process.env.YGGDRASIL_PORT ?? "9130", 10);
 // Loopback by default; the pod sets 0.0.0.0 so the kubelet probes and muninn reach it.
@@ -154,6 +158,50 @@ export async function detectChangesTool(
 
 const TOOL_COUNT = 10;
 
+/** The repo sync startServer runs, if any; read by list_repos, /health and the tree-missing answers. */
+let activeSync: { sync: RepoSync; configErrors: string[] } | null = null;
+
+/** A symbol-like result row that can carry a github.com link. */
+export interface Linkable {
+  repo_name: string;
+  file_path: string;
+  start_line?: number;
+  end_line?: number;
+}
+
+/**
+ * Add `commit` (ci_repos.last_commit, the commit the index was built from) and
+ * `github_url` to each item whose repo has a github.com https remote. Items of
+ * other repos, or without lines, come back unchanged.
+ */
+export async function attachLinks<T extends Linkable>(items: T[]): Promise<(T & { commit?: string; github_url?: string })[]> {
+  const names = [...new Set(items.map((i) => i.repo_name))];
+  if (names.length === 0) return items;
+  const rows = await sql<{ name: string; path: string; last_commit: string | null }[]>`
+    SELECT name, path, last_commit FROM ci_repos WHERE name IN ${sql(names)}
+  `;
+  const bases = new Map(
+    await Promise.all(
+      rows.map(async (r) => [r.name, r.last_commit ? { commit: r.last_commit, base: await githubBaseFor(r.path) } : null] as const),
+    ),
+  );
+  return items.map((item) => {
+    const b = bases.get(item.repo_name);
+    if (!b?.base || item.start_line == null || item.end_line == null) return item;
+    return {
+      ...item,
+      commit: b.commit,
+      github_url: githubBlobUrl(b.base, b.commit, item.file_path, item.start_line, item.end_line),
+    };
+  });
+}
+
+/** What a tool says for a repo whose tree is not on this server (its clone failed). */
+function treeMissing(repoName: string): string {
+  const reason = activeSync?.sync.status()[repoName]?.reason;
+  return `Source tree of ${repoName} is missing on this server${reason ? ` (sync failed: ${reason})` : ""}`;
+}
+
 function jsonResponse(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
@@ -170,7 +218,8 @@ const server = new McpServer({
 
 server.tool(
   "search",
-  "Search for code symbols across indexed repositories using hybrid text + semantic search",
+  "Search for code symbols across indexed repositories using hybrid text + semantic search. " +
+    "Results from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
   {
     query: z.string().describe("Natural language query or symbol name"),
     repo: z.string().optional().describe("Filter to a specific repository"),
@@ -182,13 +231,14 @@ server.tool(
   async ({ query, repo, kind, language, limit, trace }) => {
     const tracer = gateTracer(trace, () => new SearchTracer());
     const results = await hybridSearch(query, { repo, kind, language, limit, tracer });
-    return jsonResponseWithTrace(results, tracer);
+    return jsonResponseWithTrace(await attachLinks(results), tracer);
   },
 );
 
 server.tool(
   "symbol_context",
-  "Get full context for a symbol: callers, callees, inheritance, overrides (ancestor methods it overrides) and overridden_by (its implementations), file location",
+  "Get full context for a symbol: callers, callees, inheritance, overrides (ancestor methods it overrides) and overridden_by (its implementations), file location. " +
+    "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
   {
     qualified_name: z.string().describe("Fully qualified symbol name (or partial — will match)"),
     repo: z.string().optional().describe("Filter to a specific repository"),
@@ -205,6 +255,11 @@ server.tool(
       getOutgoingEdges(target.id),
     ]);
 
+    const [linked] = await attachLinks([target]);
+    const buckets = edgeBuckets(incoming, outgoing);
+    const linkedBuckets = Object.fromEntries(
+      await Promise.all(Object.entries(buckets).map(async ([k, v]) => [k, await attachLinks(v)] as const)),
+    );
     return jsonResponse({
       symbol: {
         name: target.name,
@@ -214,8 +269,9 @@ server.tool(
         lines: `${target.start_line}-${target.end_line}`,
         signature: target.signature,
         visibility: target.visibility,
+        ...(linked.github_url ? { commit: linked.commit, github_url: linked.github_url } : {}),
       },
-      ...edgeBuckets(incoming, outgoing),
+      ...linkedBuckets,
     });
   },
 );
@@ -316,7 +372,8 @@ server.tool(
 
 server.tool(
   "read_source",
-  "Read the source code of an indexed file. Use after search/impact to inspect the actual code.",
+  "Read the source code of an indexed file. Use after search/impact to inspect the actual code. " +
+    "For a repo on github.com the answer starts with `commit:` and `github_url:` lines: the link names the commit whose lines are shown; cite it as given.",
   {
     repo: z.string().describe("Repository name"),
     path: z.string().describe("File path relative to repo root"),
@@ -328,6 +385,7 @@ server.tool(
       SELECT path FROM ci_repos WHERE name = ${repoName}
     `;
     if (!repoRow) return textResponse(`Repository not found: ${repoName}`);
+    if (!existsSync(repoRow.path)) return textResponse(treeMissing(repoName));
 
     const resolved = await realSourcePath(repoRow.path, filePath);
     // Report the caller-supplied relative path, never the absolute server path.
@@ -350,7 +408,14 @@ server.tool(
 
     // Return with line numbers for easy reference
     const numbered = slice.map((line, i) => `${start + i}: ${line}`).join("\n");
-    return textResponse(numbered);
+    // The link is built from the working tree's own HEAD, so it names the commit
+    // whose lines are shown even while a sync has moved past the index.
+    const base = await githubBaseFor(repoRow.path);
+    const commit = base ? await headCommit(repoRow.path) : null;
+    if (!base || !commit) return textResponse(numbered);
+    const rel = relative(resolve(repoRow.path), resolveSourcePath(repoRow.path, filePath)!).split(sep).join("/");
+    const url = githubBlobUrl(base, commit, rel, start, end);
+    return textResponse(`commit: ${commit}\ngithub_url: ${url}\n\n${numbered}`);
   },
 );
 
@@ -358,7 +423,17 @@ server.tool(
   "list_repos",
   "List all indexed repositories with their stats (incl. embedding coverage)",
   {},
-  async () => jsonResponse(await listReposWithStats()),
+  async () => {
+    const rows = await listReposWithStats();
+    if (!activeSync) return jsonResponse(rows);
+    // Each listed repo carries its sync state; one whose first clone failed has no row yet.
+    const status = activeSync.sync.status();
+    const merged: object[] = rows.map((r) => (status[r.name] ? { ...r, sync: status[r.name] } : r));
+    for (const [name, sync] of Object.entries(status)) {
+      if (!rows.some((r) => r.name === name)) merged.push({ name, sync });
+    }
+    return jsonResponse(merged);
+  },
 );
 
 server.tool(
@@ -386,11 +461,18 @@ server.tool(
     if (repo) {
       const r = await getRepo(repo);
       if (!r) return textResponse(`Repository not found: ${repo}` + maybeAppendTracePointer(tracer));
+      if (!existsSync(r.path)) return textResponse(treeMissing(repo) + maybeAppendTracePointer(tracer));
       repos = [r];
     } else {
       repos = await listRepos();
     }
-    if (repos.length === 0) return textResponse("No indexed repositories found" + maybeAppendTracePointer(tracer));
+    // A repo whose tree is missing (clone failed) is left out and named, not handed to rg.
+    const missingTrees = repos.filter((r) => !existsSync(r.path)).map((r) => treeMissing(r.name));
+    repos = repos.filter((r) => existsSync(r.path));
+    const missingNote = missingTrees.length > 0 ? `\n${missingTrees.join("\n")}` : "";
+    if (repos.length === 0) {
+      return textResponse((missingTrees.length > 0 ? missingTrees.join("\n") : "No indexed repositories found") + maybeAppendTracePointer(tracer));
+    }
 
     const args = rgArgs({ pattern, pathGlob: path_glob, contextLines: context_lines, maxResults: max_results });
     // Capture invocation BEFORE appending repo paths so the trace stays compact.
@@ -499,9 +581,12 @@ server.tool(
     tracer?.setTotals(preTrimMatchCount, matches.length, preTrimMatchCount > matches.length);
 
     if (matches.length === 0) {
-      return textResponse(`No matches found for pattern: ${pattern}` + maybeAppendTracePointer(tracer));
+      return textResponse(`No matches found for pattern: ${pattern}` + missingNote + maybeAppendTracePointer(tracer));
     }
-    return jsonResponseWithTrace({ pattern, total_matches: matches.length, matches }, tracer);
+    return jsonResponseWithTrace(
+      { pattern, total_matches: matches.length, matches, ...(missingTrees.length > 0 ? { missing_trees: missingTrees } : {}) },
+      tracer,
+    );
   },
 );
 
@@ -671,9 +756,16 @@ export function readinessResponse(readiness: LatchedReadiness): Response {
  * /api/ready (latched: 200 once every check in `readinessChecks` has passed once),
  * traces on /api/trace/<id>. Registers a SIGTERM handler that stops the server
  * (cutting open MCP streams), ends the pool and exits 0.
+ *
+ * `repoSync` (default: from `YGGDRASIL_REPOS`, none when unset) starts after the
+ * port is bound; readiness then also waits until every listed repo has settled once.
  */
-export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
-  const readiness = latchedReadiness(opts.readinessChecks ?? [databaseAnswers], {
+export function startServer(
+  opts: { readinessChecks?: ReadinessCheck[]; repoSync?: { sync: RepoSync; configErrors: string[] } | null } = {},
+) {
+  activeSync = opts.repoSync !== undefined ? opts.repoSync : repoSyncFromEnv();
+  const checks = [...(opts.readinessChecks ?? [databaseAnswers]), ...(activeSync ? [activeSync.sync.readinessCheck] : [])];
+  const readiness = latchedReadiness(checks, {
     attemptTimeoutMs: READY_ATTEMPT_TIMEOUT_MS,
     pauseMs: READY_RETRY_PAUSE_MS,
   });
@@ -696,7 +788,13 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
       const url = new URL(req.url);
 
       if (url.pathname === "/health") {
-        return Response.json({ status: "ok", tools: TOOL_COUNT });
+        if (!activeSync) return Response.json({ status: "ok", tools: TOOL_COUNT });
+        return Response.json({
+          status: "ok",
+          tools: TOOL_COUNT,
+          repos: activeSync.sync.status(),
+          ...(activeSync.configErrors.length > 0 ? { repo_config_errors: activeSync.configErrors } : {}),
+        });
       }
 
       if (url.pathname === "/api/live") {
@@ -756,6 +854,9 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
   process.once("SIGTERM", async () => {
     console.log("[yggdrasil] SIGTERM: stopping");
     readiness.stop();
+    // No new sync run starts; one in flight is cut by the exit, and its advisory
+    // lock dies with its connection.
+    activeSync?.sync.stop();
     try {
       // `true` closes active connections too, so a client's open MCP stream
       // does not hold the stop.
@@ -771,6 +872,7 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
   console.log(`[yggdrasil] ${tlsLogLine([...dbTlsNotes])}`);
   console.log(`[yggdrasil] MCP server listening on http://${httpServer.hostname}:${httpServer.port}/mcp`);
   readiness.start();
+  activeSync?.sync.start();
   return httpServer;
 }
 

@@ -6,7 +6,7 @@ import { storeImports, resolveImports, deleteImportEdges } from "./import-resolv
 import { storeCallGraph, rebuildEdges } from "./edge-resolver.ts";
 import { embedSymbols } from "./embedder.ts";
 import { warmupEmbeddings } from "../embeddings.ts";
-import { upsertRepo, updateRepoCommit, updateRepoExtractorVersion } from "../db/repos.ts";
+import { getRepo, upsertRepo, updateRepoCommit, updateRepoExtractorVersion } from "../db/repos.ts";
 import { ensureFile, markFileIndexed, deleteFileData, deleteStaleFiles, setFilePackages } from "../db/files.ts";
 import { insertSymbolsBatch, updateSymbolParents, getRepoSymbolCount } from "../db/symbols.ts";
 import { sql } from "../db/connection.ts";
@@ -15,7 +15,7 @@ import type { RepoConfig } from "../config.ts";
 /**
  * Version of what extraction stores per file; bump it when that output changes, and a
  * differing ci_repos.extractor_version re-extracts every file (content hashes alone don't).
- * The check is equality only: an older binary on a DB stamped with its version skips call sites.
+ * A differing older stored version re-extracts; a newer one makes indexRepo refuse (ExtractorVersionAheadError).
  */
 export const EXTRACTOR_VERSION = 9;
 
@@ -34,6 +34,16 @@ export function isExtractorVersionStale(
     );
   }
   return stored !== current;
+}
+
+/** The database was indexed by a newer extractor than this binary's; indexing would downgrade it. */
+export class ExtractorVersionAheadError extends Error {
+  constructor(repoName: string, stored: number) {
+    super(
+      `${repoName} was indexed with extractor version ${stored}, newer than this binary's ${EXTRACTOR_VERSION}: refusing to index it`,
+    );
+    this.name = "ExtractorVersionAheadError";
+  }
 }
 
 export interface IndexResult {
@@ -65,6 +75,13 @@ export async function indexRepo(
   console.log(
     `[yggdrasil] ${options.full ? "Full re-indexing" : "Indexing"} ${config.name} at ${config.path}...`,
   );
+
+  // An older binary (a rollback, or a pod beside a newer one) would re-extract the repo
+  // with its older rules and stamp the older version: refuse, and leave the index as is.
+  const existing = await getRepo(config.name);
+  if (typeof existing?.extractor_version === "number" && existing.extractor_version > EXTRACTOR_VERSION) {
+    throw new ExtractorVersionAheadError(config.name, existing.extractor_version);
+  }
 
   await initParser();
 

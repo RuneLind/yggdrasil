@@ -1,0 +1,183 @@
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRepoSync, runGit, type IndexOutcome, type RepoSync } from "../src/sync/repo-sync.ts";
+import type { SyncRepoConfig } from "../src/config.ts";
+import { git } from "./helpers/git.ts";
+
+/**
+ * The repo sync against real git fixtures (a bare "remote" on disk) and a fake
+ * index; no database. The advisory lock is covered by
+ * tests/repo-lock.integration.test.ts, the server wiring by
+ * tests/repo-sync-server.integration.test.ts.
+ */
+
+let root: string;
+let remote: string;
+let work: string;
+let cloneDir: string;
+
+async function commit(branch: string, file: string, content: string): Promise<string> {
+  if ((await git(work, "symbolic-ref", "--short", "HEAD")) !== branch) await git(work, "checkout", "-q", branch);
+  await writeFile(join(work, file), content);
+  await git(work, "add", file);
+  await git(work, "commit", "-q", "-m", `${branch}: ${file}`);
+  await git(work, "push", "-q", "origin", branch);
+  return git(work, "rev-parse", "HEAD");
+}
+
+/** A bare remote whose default branch `main` is not its alphabetically first branch (`aaa-feature`). */
+async function makeRemote(dir: string): Promise<string> {
+  const bare = join(dir, "remote.git");
+  await git(dir, "init", "-q", "--bare", "-b", "main", bare);
+  return bare;
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "ygg-sync-"));
+  remote = await makeRemote(root);
+  work = join(root, "work");
+  await git(root, "clone", "-q", remote, work);
+  await git(work, "symbolic-ref", "HEAD", "refs/heads/main");
+  await commit("main", "Main.java", "class Main {}\n");
+  await git(work, "checkout", "-q", "-b", "aaa-feature");
+  await commit("aaa-feature", "Feature.java", "class Feature {}\n");
+  cloneDir = join(root, "clones");
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+/** A sync whose index records the checkout's HEAD; `gate` (when set) holds each index call. */
+function fakeSync(repos: SyncRepoConfig[], opts: { intervalMs?: number; gate?: () => Promise<void>; outcome?: () => IndexOutcome } = {}) {
+  const indexed = new Map<string, string>();
+  let calls = 0;
+  const sync: RepoSync = createRepoSync({
+    repos,
+    cloneDir,
+    intervalMs: opts.intervalMs ?? 3_600_000,
+    index: async (repo, path) => {
+      calls++;
+      await opts.gate?.();
+      indexed.set(repo.name, await runGit(["rev-parse", "HEAD"], path));
+      return opts.outcome?.() ?? { acquired: true };
+    },
+    indexedCommit: async (name) => indexed.get(name) ?? null,
+  });
+  return { sync, calls: () => calls };
+}
+
+describe("repo sync: checkout", () => {
+  test("follows the default branch, never the alphabetically first one, across runs", async () => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    const c1 = await git(work, "rev-parse", "main");
+    expect(sync.status().fx).toMatchObject({ state: "indexed", commit: c1, settled: true });
+
+    // The second run detaches HEAD; the third is the one a bare `git fetch origin`
+    // would send to aaa-feature.
+    const c2 = await commit("main", "Main.java", "class Main { void a() {} }\n");
+    await sync.runOnce();
+    expect(sync.status().fx.commit).toBe(c2);
+    const c3 = await commit("main", "Main.java", "class Main { void b() {} }\n");
+    await commit("aaa-feature", "Feature.java", "class Feature { void z() {} }\n");
+    await sync.runOnce();
+    expect(sync.status().fx.commit).toBe(c3);
+    expect(await git(join(cloneDir, "fx"), "rev-parse", "HEAD")).toBe(c3);
+  });
+
+  test("the clone has full history", async () => {
+    await commit("main", "Main.java", "class Main { int x; }\n");
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    expect(await git(join(cloneDir, "fx"), "rev-list", "--count", "HEAD")).toBe("2");
+  });
+
+  test("a tree whose origin is another url is cloned again", async () => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    const other = await makeRemote(await mkdtemp(join(root, "other-")));
+    await git(work, "push", "-q", other, "main");
+    const second = fakeSync([{ name: "fx", url: other }]);
+    await second.sync.runOnce();
+    expect(second.sync.status().fx.state).toBe("indexed");
+    expect(await git(join(cloneDir, "fx"), "remote", "get-url", "origin")).toBe(other);
+  });
+});
+
+describe("repo sync: settling and readiness", () => {
+  test("not ready until every repo settled; a failed clone settles with its reason", async () => {
+    const gate = deferred();
+    const { sync } = fakeSync(
+      [{ name: "fx", url: remote }, { name: "gone", url: join(root, "no-such-remote.git") }],
+      { gate: () => gate.promise },
+    );
+    const pass = sync.runOnce();
+    await Bun.sleep(200);
+    expect(sync.allSettled()).toBe(false);
+    expect(await sync.readinessCheck.passed()).toBe(false);
+    expect(sync.status().fx).toMatchObject({ state: "pending", running: true, settled: false });
+    gate.resolve();
+    await pass;
+    expect(await sync.readinessCheck.passed()).toBe(true);
+    expect(sync.status().fx.state).toBe("indexed");
+    expect(sync.status().gone).toMatchObject({ state: "failed", settled: true });
+    expect(sync.status().gone.reason).toMatch(/^git clone failed: /);
+  });
+
+  test("a later run that moves HEAD keeps the repo settled while it runs", async () => {
+    let gate: Promise<void> | undefined;
+    const { sync } = fakeSync([{ name: "fx", url: remote }], { gate: () => gate ?? Promise.resolve() });
+    await sync.runOnce();
+    const hold = deferred();
+    gate = hold.promise;
+    const c2 = await commit("main", "Main.java", "class Main { void moved() {} }\n");
+    const pass = sync.runOnce();
+    await Bun.sleep(200);
+    expect(sync.status().fx).toMatchObject({ running: true, settled: true });
+    expect(await sync.readinessCheck.passed()).toBe(true);
+    hold.resolve();
+    await pass;
+    expect(sync.status().fx.commit).toBe(c2);
+  });
+
+  test("a lock held elsewhere or a refusing indexer settles as failed", async () => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }], { outcome: () => ({ acquired: false }) });
+    await sync.runOnce();
+    expect(sync.status().fx).toMatchObject({ state: "failed", settled: true, reason: "another session holds the repo's index lock" });
+
+    const refusing = createRepoSync({
+      repos: [{ name: "fx", url: remote }],
+      cloneDir,
+      intervalMs: 3_600_000,
+      index: async () => {
+        throw new Error("fx was indexed with extractor version 99, newer than this binary's 9: refusing to index it");
+      },
+      indexedCommit: async () => null,
+    });
+    await refusing.runOnce();
+    expect(refusing.status().fx.reason).toMatch(/newer than this binary/);
+    expect(refusing.allSettled()).toBe(true);
+  });
+
+  test("runs every interval until stop(), then starts no new run", async () => {
+    const { sync, calls } = fakeSync([{ name: "fx", url: remote }], { intervalMs: 30 });
+    sync.start();
+    const deadline = Date.now() + 5_000;
+    while (calls() < 2 && Date.now() < deadline) await Bun.sleep(10);
+    expect(calls()).toBeGreaterThanOrEqual(2);
+    sync.stop();
+    await Bun.sleep(300);
+    const after = calls();
+    await Bun.sleep(300);
+    expect(calls()).toBe(after);
+  });
+});

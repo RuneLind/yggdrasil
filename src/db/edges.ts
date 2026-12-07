@@ -54,11 +54,14 @@ export interface EdgeNeighbor {
   qualified_name: string;
   file_path: string;
   repo_name: string;
+  start_line?: number;
+  end_line?: number;
 }
 
 export async function getIncomingEdges(symbolId: string): Promise<EdgeNeighbor[]> {
   return sql`
-    SELECT e.source_id AS symbol_id, e.kind, s.name, s.qualified_name, f.path as file_path, r.name as repo_name
+    SELECT e.source_id AS symbol_id, e.kind, s.name, s.qualified_name, f.path as file_path, r.name as repo_name,
+      s.start_line, s.end_line
     FROM ci_edges e
     JOIN ci_symbols s ON s.id = e.source_id
     JOIN ci_files f ON f.id = s.file_id
@@ -69,7 +72,8 @@ export async function getIncomingEdges(symbolId: string): Promise<EdgeNeighbor[]
 
 export async function getOutgoingEdges(symbolId: string): Promise<EdgeNeighbor[]> {
   return sql`
-    SELECT e.target_id AS symbol_id, e.kind, s.name, s.qualified_name, f.path as file_path, r.name as repo_name
+    SELECT e.target_id AS symbol_id, e.kind, s.name, s.qualified_name, f.path as file_path, r.name as repo_name,
+      s.start_line, s.end_line
     FROM ci_edges e
     JOIN ci_symbols s ON s.id = e.target_id
     JOIN ci_files f ON f.id = s.file_id
