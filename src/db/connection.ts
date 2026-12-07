@@ -1,9 +1,9 @@
-import { DEFAULT_DATABASE_URL, openPostgres } from "./postgres-connection.ts";
+import { DEFAULT_DATABASE_URL, openPostgres, resolveCliDatabaseUrl } from "./postgres-connection.ts";
 
-// Built when the module loads, from DATABASE_URL as it stands then. The nais
-// entrypoint adopts DB_URL into DATABASE_URL first and only then imports the
-// server dynamically, so this pool lands on the pod's database.
-const opened = openPostgres(process.env.DATABASE_URL || DEFAULT_DATABASE_URL, {
+// Built when the module loads, from `DATABASE_URL || DB_URL || default` as the
+// environment stands then, so a CLI run in the pod (`bun run embed`) lands on
+// nais's DB_URL without going through the entrypoint.
+const opened = openPostgres(resolveCliDatabaseUrl() ?? DEFAULT_DATABASE_URL, {
   max: 10,
   idle_timeout: 20,
   connect_timeout: 10,

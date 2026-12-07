@@ -551,15 +551,31 @@ return server;
 /** A readiness check: `null` when satisfied, else a short reason. */
 export type ReadinessCheck = () => Promise<string | null>;
 
-/** PR 1's readiness: the database answers. */
-export const databaseAnswers: ReadinessCheck = async () => {
-  try {
-    await sql`SELECT 1`;
-    return null;
-  } catch (e) {
-    console.error("[yggdrasil] readiness: database did not answer:", e instanceof Error ? e.message : e);
-    return "database unreachable";
-  }
+/** How long /api/ready waits for the database; the probe's timeoutSeconds must exceed it. */
+export const READY_DB_TIMEOUT_MS = 2_000;
+
+// The one readiness query in flight. Probes that arrive while it is pending
+// share it, so a stuck database holds one pool connection, not one per probe.
+let readinessQuery: Promise<string | null> | null = null;
+
+/** PR 1's readiness: the database answers `SELECT 1` within READY_DB_TIMEOUT_MS. */
+export const databaseAnswers: ReadinessCheck = () => {
+  readinessQuery ??= (async () => {
+    try {
+      await sql`SELECT 1`;
+      return null;
+    } catch (e) {
+      console.error("[yggdrasil] readiness: database did not answer:", e instanceof Error ? e.message : e);
+      return "database unreachable";
+    } finally {
+      readinessQuery = null;
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve("database timeout"), READY_DB_TIMEOUT_MS);
+  });
+  return Promise.race([readinessQuery, timeout]).finally(() => clearTimeout(timer));
 };
 
 /**
@@ -576,6 +592,9 @@ export function startServer(opts: { readinessChecks?: ReadinessCheck[] } = {}) {
   const httpServer = Bun.serve({
     hostname: HOST,
     port: PORT,
+    // Bun's default (10 s) cuts any tool call slower than that. The MCP SDK writes
+    // an SSE keepalive every 15 s, which resets this timer, so it must exceed 15.
+    idleTimeout: 60,
     async fetch(req) {
       const url = new URL(req.url);
 

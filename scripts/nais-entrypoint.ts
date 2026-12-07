@@ -30,7 +30,8 @@ for (const args of [[MIGRATE], [MIGRATE, "--check"]]) {
   }
 }
 
-// Dynamic, and after the adoption: src/db/connection.ts builds its pool from
-// DATABASE_URL when it loads, and a static import would be hoisted above it.
+// Dynamic, after the adoption and the migrations: src/db/connection.ts builds its
+// pool when it loads (from DATABASE_URL || DB_URL, so it lands on DB_URL with or
+// without the adoption), and a static import would be hoisted above both.
 const { startServer } = await import("../src/mcp/server.ts");
 startServer();

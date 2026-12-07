@@ -7,11 +7,11 @@ import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connectio
  * scripts/nais-entrypoint.ts end to end, against a freshly created database.
  *
  * DB_URL points at the fresh database and DATABASE_URL is removed from the
- * child's environment, so only the entrypoint's adoption can put the server's
- * pool there. `list_repos` coming back empty proves it did: the laptop default
+ * child's environment, so the server's pool reaches it only through DB_URL (the
+ * entrypoint's adoption, or connection.ts's own `DATABASE_URL || DB_URL`).
+ * `list_repos` coming back empty proves the pool is there: the laptop default
  * (127.0.0.1:5435/muninn) holds indexed repos, and the migrations run in a child
- * that inherits the adopted environment, so only a server-side check catches a
- * pool built before the adoption.
+ * of their own, so only a server-side check catches a pool on the wrong database.
  *
  * Gated on YGGDRASIL_INTEGRATION_TESTS=1 (needs the local Postgres, and creates
  * and drops databases on it).
