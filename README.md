@@ -215,15 +215,15 @@ The server exposes 10 tools over streamable HTTP on port 9130:
 
 | Tool | Description | Example use |
 |------|-------------|-------------|
-| `search` | Hybrid search (FTS + semantic + name match via RRF). Optional `trace` arg attaches a trace pointer URL — see [Tracing](#tracing). | "Find code related to payment processing" |
-| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`) | "What calls this method? What does it extend?" |
+| `search` | Hybrid search (FTS + semantic + name match via RRF). A result from a github.com repo carries `commit` and `github_url` (the commit its lines were indexed from). Optional `trace` arg attaches a trace pointer URL — see [Tracing](#tracing). | "Find code related to payment processing" |
+| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`). The symbol and each neighbour from a github.com repo carry `commit` and `github_url`. | "What calls this method? What does it extend?" |
 | `impact` | Blast radius — what breaks if this symbol changes? Each result is tagged with an `archetype` (controller/service/mapper/dto/entity/repository/test/…) so an agent can filter the noise with `archetype_exclude`, and carries the `edge_kind` and `resolution` (`local`/`static`/`typed`/`chain`/`super`, `null` for other kinds) of the edge that reached it. Dispatch: `impact(FooImpl.bar)` also lists the callers of every `Foo.bar` it overrides, as `calls` with `via` naming `Foo.bar`; `impact(Foo.bar)` lists each implementation once with `edge_kind` `overrides`, then its callers. A dispatched call is kept only when the method's class (or a subclass of it) can be the call's receiver type, `super` calls never dispatch, and the changed symbol never lists itself. Optional `trace` arg. | "If I change Behandling, what's affected? (excluding tests and controllers)" |
 | `detect_changes` | Map a git diff to changed symbols and the callers of each (archetype, `edge_kind` and `resolution` per entry; calls/overrides sort above imports). See [detect_changes](#detect_changes). Optional `trace` arg. | "Who calls what this PR changes?" |
 | `analyze_ticket` | One round-trip orchestration over `search` → `symbol_context` → `impact` per top candidate. Returns ticket → top symbols + caller/callee/inheritance + blast radius (archetype-tagged) + affected tests. `callers` holds the direct callers, then the callers that reach the symbol by dispatch, with `via`. | "Analyze this Jira ticket and tell me what to touch" |
 | `file_outline` | All symbols in a file with hierarchy and signatures | "Show me the structure of this file" |
-| `read_source` | Read source code of an indexed file with line numbers. For a repo whose `origin` is a github.com https URL, the answer opens with `commit:` (the working tree's `git rev-parse HEAD`) and `github_url:` lines. Says so when the repo's tree is missing on the server. | "Show me lines 30-60 of BehandlingService.java" |
+| `read_source` | Read source code of an indexed file with line numbers. For a repo whose `origin` is a github.com https URL, the answer opens with `commit:` (the working tree's `git rev-parse HEAD`) and `github_url:` lines. `end_line` is clamped to the file's last line; a `start_line` past it, or an `end_line` before `start_line`, gets a one-line refusal with no link. Says so when the repo's tree is missing on the server. | "Show me lines 30-60 of BehandlingService.java" |
 | `list_repos` | List all indexed repositories with metadata; with a repo sync, each listed repo also carries its `sync` state (a repo whose first clone failed appears with `sync` only) | "What repos are indexed?" |
-| `search_pattern` | Text/regex search across indexed source files (delegates to ripgrep). Optional `trace` arg. | "Find all uses of `BigDecimal.ZERO`" |
+| `search_pattern` | Text/regex search across indexed source files (delegates to ripgrep). Repos whose tree is missing on the server are named in `missing_trees`. Optional `trace` arg. | "Find all uses of `BigDecimal.ZERO`" |
 | `list_files` | List files in an indexed repo, filterable by directory and glob | "What `.kt` files live under `service/`?" |
 
 ### detect_changes
@@ -457,7 +457,6 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 | `YGGDRASIL_TRACE_POINTER` | _(off)_ | Set to `1` to enable trace pointer mode on the four traced tools (`search`, `impact`, `search_pattern`, `detect_changes`). Master switch — without it, the `trace` arg and `YGGDRASIL_TRACE_DEFAULT` are no-ops. |
 | `YGGDRASIL_TRACE_DEFAULT` | _(off)_ | Set to `1` to record a trace on every traced call (no need for callers to pass `trace: true`). Requires `YGGDRASIL_TRACE_POINTER=1`. |
 | `YGGDRASIL_TRACE_TTL_SECONDS` | `600` | How long stored traces live before eviction. |
-
 | `YGGDRASIL_REPOS` | _(unset)_ | JSON list of repos the server clones and indexes itself: `[{"name": "melosys-eessi", "url": "https://github.com/navikt/melosys-eessi.git", "languages": ["java", "kotlin"], "exclude": ["**/build/**"]}]`. See [Repo sync](#repo-sync). |
 | `YGGDRASIL_CLONE_DIR` | `/tmp/repos` | Where the repo sync clones to (`<dir>/<name>`). |
 | `YGGDRASIL_SYNC_INTERVAL_SECONDS` | `600` | Pause between the end of one sync pass and the start of the next. |

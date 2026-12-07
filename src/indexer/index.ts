@@ -174,7 +174,7 @@ export async function indexRepo(
     await deleteFileData(fileId);
 
     const language = langMap.get(file.language)!;
-    const source = await Bun.file(file.absolutePath).text();
+    const source = pgSafeSource(await Bun.file(file.absolutePath).text());
     const tree = parseSource(source, language);
 
     try {
@@ -328,4 +328,12 @@ async function getHeadCommit(repoPath: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Every text the indexer stores comes from the source, and Postgres text refuses NUL
+ * (0x00). A space keeps every line and column offset the parse reports.
+ */
+export function pgSafeSource(source: string): string {
+  return source.includes("\0") ? source.replaceAll("\0", " ") : source;
 }

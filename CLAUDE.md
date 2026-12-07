@@ -49,15 +49,15 @@ source files → Tree-sitter AST → symbol extraction → import resolution
 
 | Tool | Purpose |
 |------|---------|
-| `search` | Hybrid search (FTS + semantic + name match via RRF). Optional `trace` arg → pointer-mode trace (see Tracing below) |
-| `symbol_context` | 360-degree view: callers, callees, inheritance, overrides / overridden_by |
+| `search` | Hybrid search (FTS + semantic + name match via RRF); `commit` + `github_url` on results from a github.com repo. Optional `trace` arg → pointer-mode trace (see Tracing below) |
+| `symbol_context` | 360-degree view: callers, callees, inheritance, overrides / overridden_by; `commit` + `github_url` on each item from a github.com repo |
 | `impact` | Blast radius with confidence scoring by depth. Follows dispatch through `overrides` edges: callers of an overridden method appear as `calls` with `via` naming it; impact of an interface method lists each implementation with `edge_kind = 'overrides'`. Each result carries the `edge_kind` and `resolution` of the edge that reached it and is tagged with an `archetype` (controller/service/mapper/dto/entity/repository/test/config/util/builder/exception/other) via name+path heuristics. Optional `archetype_exclude` arg trims noise; `archetype_counts` on the response shows the pre-filter distribution. |
 | `detect_changes` | Git diff → changed symbols and their blast radius by symbol id (archetype, `edge_kind`, `resolution`, `changed_symbols`; calls/overrides above imports). `side: "base"` (review mode, default for a two-sided ref when `last_commit` is the diff's base, unless the diff's indexed content differs from the base and matches the head) matches old-side hunk ranges against an index of the base; `side: "head"` matches one bounding range per file over its new-side lines (old-side lines for a deletion-only hunk). The container rule (`src/search/container-rule.ts`) classifies each hit by the tree-sitter node of the class body it falls in, on the base file and, for added lines, the head file (with `side: "head"`, the head file only): header, stored field/property, init/static block, secondary constructor, enum entry, bodiless member or an unlisted node (`unknown`) keep the container (`keptContainers`); methods, Java constructors, nested classes, computed properties, comments and blank lines drop it (`droppedContainers`); a file left with no changed symbol keeps its innermost container (`floor`). Contract in README § detect_changes. |
 | `analyze_ticket` | Ticket text → top candidate symbols, each bundled with caller/callee/inheritance context + blast radius + affected tests. One round-trip orchestration over `search`/`symbol_context`/`impact` (inherits archetype tagging). |
 | `file_outline` | All symbols in a file with hierarchy |
-| `read_source` | Read source code of an indexed file with line numbers; `commit` + `github_url` header lines for a github.com https repo |
-| `list_repos` | List all indexed repositories |
-| `search_pattern` | Text/regex search across indexed source files (ripgrep) |
+| `read_source` | Read source code of an indexed file with line numbers; `commit` + `github_url` header lines for a github.com https repo; `end_line` clamped to the file, a range past its end or inverted is refused |
+| `list_repos` | List indexed repositories with stats; with a repo sync each listed repo carries `sync`, and a sync repo never indexed appears as `{name, sync}` |
+| `search_pattern` | Text/regex search across indexed source files (ripgrep); repos with a missing tree in `missing_trees` |
 | `list_files` | List files in an indexed repo, filterable by glob |
 
 ## Tracing

@@ -427,8 +427,16 @@ server.tool(
 
     const source = await file.text();
     const lines = source.split("\n");
+    // A final newline ends the last line; it does not start another one.
+    if (lines.length > 0 && lines.at(-1) === "") lines.pop();
 
     const start = Math.max(1, start_line ?? 1);
+    if (end_line !== undefined && end_line < start) {
+      return textResponse(`end_line ${end_line} is before start_line ${start}`);
+    }
+    if (start > lines.length) {
+      return textResponse(`Line ${start} is past the end of ${repoName}/${filePath} (${lines.length} lines)`);
+    }
     const end = Math.min(lines.length, end_line ?? lines.length);
     const slice = lines.slice(start - 1, end);
 

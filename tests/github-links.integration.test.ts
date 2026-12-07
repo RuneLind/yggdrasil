@@ -222,6 +222,19 @@ describe.skipIf(!RUN)("github.com links pair lines with their commit", () => {
     expect(await wrongLinks(items, work)).toEqual([]);
   }, 60_000);
 
+  test("read_source never links an inverted range and refuses one past the end of the file", async () => {
+    const lineCount = (await git(work, "show", `HEAD:${SVC}`)).split("\n").length;
+    const past = await h.tool("read_source", { repo: "demo", path: SVC, start_line: 100, end_line: 99999 });
+    expect(past).toBe(`Line 100 is past the end of demo/${SVC} (${lineCount} lines)`);
+
+    const all = await h.tool("read_source", { repo: "demo", path: SVC, start_line: 2, end_line: 99999 });
+    expect(all).toMatch(new RegExp(`^commit: [0-9a-f]{40}\ngithub_url: \\S+#L2-L${lineCount}\n\n2: `));
+    expect(all.trimEnd().split("\n").at(-1)).toBe(`${lineCount}: }`);
+
+    const inverted = await h.tool("read_source", { repo: "demo", path: SVC, start_line: 5, end_line: 4 });
+    expect(inverted).toBe("end_line 4 is before start_line 5");
+  });
+
   test("after a restart with the source tree gone, search results keep correct links", async () => {
     await index("run", "done");
     const head = await git(work, "rev-parse", "HEAD");
