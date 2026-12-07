@@ -100,9 +100,10 @@ export async function indexRepo(
 
   const repo = await upsertRepo(config.name, config.path);
   await updateRepoGithub(repo.id, await githubBaseFor(config.path));
-  // The commit a file's link names: HEAD, but only for a clean tree, whose files
-  // hold HEAD's content. A dirty tree's changed files get no link.
-  const linkCommit = await cleanHeadCommit(config.path);
+  // A file's link names HEAD only when its working-tree content is HEAD's; a file
+  // that differs from HEAD gets no link.
+  const headTree = await headCleanFiles(config.path);
+  const linkCommitFor = (path: string) => (headTree?.clean.has(path) ? headTree.head : null);
 
   const versionStale = isExtractorVersionStale(repo.extractor_version);
 
@@ -153,7 +154,7 @@ export async function indexRepo(
   // re-processes them instead of skipping them as symbol-less (see ensureFile).
   const pendingHashMarks: { fileId: string; language: string; contentHash: string }[] = [];
   const packages: { fileId: string; packageName: string | null }[] = [];
-  const unchangedFileIds: string[] = [];
+  const unchangedCleanFileIds: string[] = [];
 
   for (const file of files) {
     const { id: fileId, changed } = await ensureFile(
@@ -163,8 +164,9 @@ export async function indexRepo(
       file.contentHash,
     );
 
+    const linkCommit = linkCommitFor(file.relativePath);
     if (!changed) {
-      unchangedFileIds.push(fileId);
+      if (linkCommit) unchangedCleanFileIds.push(fileId);
       continue;
     }
     changedFiles++;
@@ -212,7 +214,7 @@ export async function indexRepo(
       tree.delete();
     }
   }
-  if (linkCommit) await setUnchangedFileLinks(unchangedFileIds, linkCommit);
+  if (headTree) await setUnchangedFileLinks(unchangedCleanFileIds, headTree.head);
 
   await options.afterExtract?.();
 
@@ -298,19 +300,31 @@ export async function indexRepo(
   };
 }
 
-/** HEAD when `git status` in `repoPath` lists nothing (untracked files included), else null. */
-async function cleanHeadCommit(repoPath: string): Promise<string | null> {
+/**
+ * HEAD and the walked-relative paths under `repoPath` whose working-tree content is
+ * HEAD's: tracked files with no staged or unstaged change. An untracked file elsewhere
+ * in the tree does not matter. Null when `repoPath` is not in a git work tree.
+ * `--no-optional-locks`: the index run never takes `.git/index.lock` in a checkout
+ * someone is working in.
+ */
+async function headCleanFiles(repoPath: string): Promise<{ head: string; clean: Set<string> } | null> {
   const head = await getHeadCommit(repoPath);
   if (!head) return null;
+  const [tracked, changed] = await Promise.all([
+    gitPaths(repoPath, ["ls-files", "-z", "--", "."]),
+    gitPaths(repoPath, ["diff", "--name-only", "-z", "--relative", "--no-renames", "HEAD", "--", "."]),
+  ]);
+  if (!tracked || !changed) return null;
+  const dirty = new Set(changed);
+  return { head, clean: new Set(tracked.filter((p) => !dirty.has(p))) };
+}
+
+/** NUL-separated paths a git command prints in `cwd`, or null when it fails. */
+async function gitPaths(cwd: string, args: string[]): Promise<string[] | null> {
   try {
-    const proc = Bun.spawn(["git", "status", "--porcelain", "--untracked-files=all", "--", "."], {
-      cwd: repoPath,
-      stdout: "pipe",
-      stderr: "ignore",
-      stdin: "ignore",
-    });
+    const proc = Bun.spawn(["git", "--no-optional-locks", ...args], { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
     const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return code === 0 && out.trim() === "" ? head : null;
+    return code === 0 ? out.split("\0").filter((p) => p !== "") : null;
   } catch {
     return null;
   }

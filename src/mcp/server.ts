@@ -207,22 +207,29 @@ export async function attachLinks<T extends Linkable>(items: T[]): Promise<(T & 
   });
 }
 
+/** The sync's own status entry for `repoName`, never an Object prototype key. */
+function syncStatusOf(repoName: string) {
+  const status = activeSync?.sync.status();
+  return status && Object.hasOwn(status, repoName) ? status[repoName] : undefined;
+}
+
 /** What a tool says for a repo whose tree is not on this server (its clone failed). */
 function treeMissing(repoName: string): string {
-  const reason = activeSync?.sync.status()[repoName]?.reason;
+  const reason = syncStatusOf(repoName)?.reason;
   return `Source tree of ${repoName} is missing on this server${reason ? ` (sync failed: ${reason})` : ""}`;
 }
 
 /** A repo the sync lists whose clone is not on disk. */
 function syncTreeMissing(repoName: string): boolean {
-  return !!activeSync && repoName in activeSync.sync.status() && !existsSync(join(activeSync.sync.cloneDir, repoName));
+  return !!activeSync && !!syncStatusOf(repoName) && !existsSync(join(activeSync.sync.cloneDir, repoName));
 }
 
 /** What a tool says for a repo with no index row: a sync repo whose clone failed says so. */
 function repoNotFound(repoName: string): string {
   if (syncTreeMissing(repoName)) return treeMissing(repoName);
-  const reason = activeSync?.sync.status()[repoName]?.reason;
-  if (activeSync && repoName in activeSync.sync.status()) {
+  const sync = syncStatusOf(repoName);
+  if (sync) {
+    const reason = sync.reason;
     return `Repository ${repoName} is not indexed yet on this server${reason ? ` (sync failed: ${reason})` : ""}`;
   }
   return `Repository not found: ${repoName}`;

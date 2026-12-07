@@ -19,6 +19,8 @@ const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
 const ROOT = join(import.meta.dir, "..");
 const ADMIN_URL = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
 const SVC = "src/main/java/p/Svc.java";
+const CALLER = "src/main/java/p/Caller.java";
+const CALLER_SRC = "package p;\n\nclass Caller {\n    int call() { return new Svc().target(); }\n}\n";
 
 function urlFor(db: string): string {
   const u = new URL(ADMIN_URL);
@@ -134,60 +136,76 @@ ${"    int pad() { return 0; }\n".repeat(pad)}
 }
 `;
 
+/** A git work tree with a github.com origin, indexed through `h`'s stdin indexer. */
+function linkRepo(h: ReturnType<typeof serverHarness>) {
+  const r = {
+    work: "",
+    async init(work: string) {
+      r.work = work;
+      await mkdir(join(work, "src/main/java/p"), { recursive: true });
+      await git(work, "init", "-q", "-b", "main");
+      await git(work, "remote", "add", "origin", "https://github.com/acme/demo.git");
+      await writeFile(join(work, CALLER), CALLER_SRC);
+      await r.commit(svc(0));
+    },
+    async commit(content: string): Promise<string> {
+      await writeFile(join(r.work, SVC), content);
+      await git(r.work, "add", "-A");
+      await git(r.work, "commit", "-q", "-m", "change");
+      return git(r.work, "rev-parse", "HEAD");
+    },
+    /** Send an index line; resolve when the helper prints `until`. */
+    async index(mode: "run" | "pause" | "fail", until_: string) {
+      const from = h.stdout.length;
+      h.child!.stdin.write(`index demo ${r.work} ${mode}\n`);
+      h.child!.stdin.flush();
+      await until(() => h.stdout.slice(from).includes(until_), 30_000, `index ${mode} → ${until_}`);
+    },
+    /** Every item from symbol_context on p.Svc.target and p.Caller.call, and search "target" and "call". */
+    async items(): Promise<any[]> {
+      const items: any[] = [];
+      for (const qn of ["p.Svc.target", "p.Caller.call"]) {
+        const ctx = JSON.parse(await h.tool("symbol_context", { qualified_name: qn }));
+        items.push(ctx.symbol, ...Object.values(ctx).filter(Array.isArray).flat());
+      }
+      for (const query of ["target", "call"]) items.push(...JSON.parse(await h.tool("search", { query })));
+      return items;
+    },
+    async linkedItems(): Promise<any[]> {
+      return (await r.items()).filter((i) => i.github_url);
+    },
+    /** Links whose start line, read at the commit they name, does not hold the symbol's name. */
+    async wrongLinks(items: any[], tree = r.work): Promise<string[]> {
+      const wrong: string[] = [];
+      for (const i of items) {
+        const m = /^https:\/\/github\.com\/acme\/demo\/blob\/([0-9a-f]{40})\/(.+)#L(\d+)-L(\d+)$/.exec(i.github_url);
+        if (!m || m[1] !== i.commit) {
+          wrong.push(`malformed ${i.github_url}`);
+          continue;
+        }
+        const lines = (await git(tree, "show", `${m[1]}:${m[2]}`)).split("\n");
+        if (!lines[Number(m[3]) - 1]?.includes(i.name)) wrong.push(`${i.name} at ${i.github_url}: ${lines[Number(m[3]) - 1]}`);
+      }
+      return wrong;
+    },
+  };
+  return r;
+}
+
 describe.skipIf(!RUN)("github.com links pair lines with their commit", () => {
   const h = serverHarness("tests/helpers/link-server.ts", () => ({}));
+  const repo = linkRepo(h);
   let root: string;
   let work: string;
-
-  async function commit(content: string): Promise<string> {
-    await writeFile(join(work, SVC), content);
-    await git(work, "add", "-A");
-    await git(work, "commit", "-q", "-m", "change");
-    return git(work, "rev-parse", "HEAD");
-  }
-
-  /** Send an index line; resolve when the helper prints `until`. */
-  async function index(mode: "run" | "pause" | "fail", until_: string) {
-    const from = h.stdout.length;
-    h.child!.stdin.write(`index demo ${work} ${mode}\n`);
-    h.child!.stdin.flush();
-    await until(() => h.stdout.slice(from).includes(until_), 30_000, `index ${mode} → ${until_}`);
-  }
-
-  /** Every linked item from symbol_context on p.Svc.target and p.Caller.call, and search "target" and "call". */
-  async function linkedItems(): Promise<any[]> {
-    const items: any[] = [];
-    for (const qn of ["p.Svc.target", "p.Caller.call"]) {
-      const ctx = JSON.parse(await h.tool("symbol_context", { qualified_name: qn }));
-      items.push(ctx.symbol, ...Object.values(ctx).filter(Array.isArray).flat());
-    }
-    for (const query of ["target", "call"]) items.push(...JSON.parse(await h.tool("search", { query })));
-    return items.filter((i) => i.github_url);
-  }
-
-  /** Links whose start line, read at the commit they name, does not hold the symbol's name. */
-  async function wrongLinks(items: any[], tree: string): Promise<string[]> {
-    const wrong: string[] = [];
-    for (const i of items) {
-      const m = /^https:\/\/github\.com\/acme\/demo\/blob\/([0-9a-f]{40})\/(.+)#L(\d+)-L(\d+)$/.exec(i.github_url);
-      if (!m || m[1] !== i.commit) {
-        wrong.push(`malformed ${i.github_url}`);
-        continue;
-      }
-      const lines = (await git(tree, "show", `${m[1]}:${m[2]}`)).split("\n");
-      if (!lines[Number(m[3]) - 1]?.includes(i.name)) wrong.push(`${i.name} at ${i.github_url}: ${lines[Number(m[3]) - 1]}`);
-    }
-    return wrong;
-  }
+  const commit = repo.commit;
+  const index = repo.index;
+  const linkedItems = repo.linkedItems;
+  const wrongLinks = (items: any[], tree: string) => repo.wrongLinks(items, tree);
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "ygg-links-"));
     work = join(root, "work");
-    await mkdir(join(work, "src/main/java/p"), { recursive: true });
-    await git(root, "init", "-q", "-b", "main", work);
-    await git(work, "remote", "add", "origin", "https://github.com/acme/demo.git");
-    await writeFile(join(work, "src/main/java/p/Caller.java"), "package p;\n\nclass Caller {\n    int call() { return new Svc().target(); }\n}\n");
-    await commit(svc(0));
+    await repo.init(work);
     await h.start();
     await index("run", "done");
   }, 60_000);
@@ -254,6 +272,81 @@ describe.skipIf(!RUN)("github.com links pair lines with their commit", () => {
   }, 60_000);
 });
 
+describe.skipIf(!RUN)("links in a work tree with local changes", () => {
+  const h = serverHarness("tests/helpers/link-server.ts", () => ({}));
+  const repo = linkRepo(h);
+  let root: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "ygg-links-dirty-"));
+    await repo.init(join(root, "work"));
+    // An untracked file the indexer never reads, as on a laptop clone.
+    await writeFile(join(repo.work, ".fnr-guard.json"), "{}\n");
+    await h.start();
+    await repo.index("run", "done");
+  }, 60_000);
+
+  afterAll(async () => {
+    await h.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("an untracked file outside the index leaves every link in place", async () => {
+    const head = await git(repo.work, "rev-parse", "HEAD");
+    const results = JSON.parse(await h.tool("search", { query: "target" }));
+    const target = results.find((r: any) => r.name === "target");
+    expect(target.github_url).toBe(`https://github.com/acme/demo/blob/${head}/${SVC}#L${target.start_line}-L${target.end_line}`);
+    expect(await repo.wrongLinks(await repo.linkedItems())).toEqual([]);
+  });
+
+  test("a tracked file with an uncommitted edit loses its links; the others keep theirs", async () => {
+    await writeFile(join(repo.work, CALLER), "\n\n\n" + CALLER_SRC);
+    try {
+      await repo.index("run", "done");
+      const items = await repo.items();
+      const call = items.filter((i) => i.name === "call");
+      const target = items.filter((i) => i.name === "target");
+      expect(call.length).toBeGreaterThan(0);
+      expect(call.filter((i) => i.github_url)).toEqual([]);
+      expect(target.length).toBeGreaterThan(0);
+      expect(target.every((i) => i.github_url)).toBe(true);
+      expect(await repo.wrongLinks(items.filter((i) => i.github_url))).toEqual([]);
+    } finally {
+      await git(repo.work, "checkout", "--", CALLER);
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!RUN)("a revert after a failed run", () => {
+  const h = serverHarness("tests/helpers/link-server.ts", () => ({}));
+  const repo = linkRepo(h);
+  let root: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "ygg-links-revert-"));
+    await repo.init(join(root, "work"));
+    await h.start();
+    await repo.index("run", "done");
+  }, 60_000);
+
+  afterAll(async () => {
+    await h.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("a tree back at the content of the last good run is re-extracted, not linked with the failed run's lines", async () => {
+    await repo.commit(svc(5));
+    await repo.index("run", "done");
+    await repo.commit(svc(9));
+    await repo.index("fail", "failed: injected failure");
+    const revert = await repo.commit(svc(5));
+    await repo.index("run", "done");
+    const items = await repo.linkedItems();
+    expect(items.find((i) => i.name === "target")?.commit).toBe(revert);
+    expect(await repo.wrongLinks(items)).toEqual([]);
+  }, 60_000);
+});
+
 describe.skipIf(!RUN)("a sync repo whose first clone failed on a fresh database", () => {
   let root: string;
   const h = serverHarness("tests/helpers/sync-server.ts", () => ({
@@ -278,5 +371,12 @@ describe.skipIf(!RUN)("a sync repo whose first clone failed on a fresh database"
     expect(await h.tool("read_source", { repo: "fixture", path: "A.java" })).toMatch(missing);
     expect(await h.tool("search_pattern", { repo: "fixture", pattern: "class" })).toMatch(missing);
     expect(await h.tool("search_pattern", { pattern: "class" })).toMatch(missing);
+  });
+
+  test("a repo named like an Object prototype key is not a sync repo", async () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(await h.tool("read_source", { repo: name, path: "A.java" })).toBe(`Repository not found: ${name}`);
+      expect(await h.tool("search_pattern", { repo: name, pattern: "class" })).toBe(`Repository not found: ${name}`);
+    }
   });
 });

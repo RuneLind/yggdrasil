@@ -77,9 +77,12 @@ export async function setFilePackages(rows: { fileId: string; packageName: strin
  * Links pair a symbol's lines with `ci_files.link_commit`, so a changed file's commit
  * is cleared before its old symbols go and set only once the new ones are stored:
  * a reader then sees old lines with the old commit, no commit, or new with new.
+ * The hash is emptied too: until markFileIndexed stamps the new one, the stored
+ * symbols are not the stored hash's content, and a run that fails in between must
+ * not leave the file looking unchanged to a tree back at that old content.
  */
 export async function clearFileLink(fileId: string): Promise<void> {
-  await sql`UPDATE ci_files SET link_commit = NULL WHERE id = ${fileId}`;
+  await sql`UPDATE ci_files SET link_commit = NULL, content_hash = '' WHERE id = ${fileId}`;
 }
 
 export async function setFileLink(fileId: string, commit: string): Promise<void> {
