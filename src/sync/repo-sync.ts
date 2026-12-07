@@ -29,7 +29,7 @@ export interface RepoSyncStatus {
 export interface RepoSync {
   /** Wait for the database, run once, then every interval. Returns at once. */
   start(): void;
-  /** Clear the timer, start no new run, kill running git commands. */
+  /** Clear the timer, start no new run, terminate running git commands. */
   stop(): void;
   /** One pass over every repo; resolves when it ends. A pass already running makes it a no-op. */
   runOnce(): Promise<void>;
@@ -56,6 +56,10 @@ export interface RepoSyncOptions {
   indexedCommit: (name: string) => Promise<string | null>;
   /** Resolves once the database answers; the first run waits for it. */
   waitForDb?: () => Promise<void>;
+  /** Runs git; default `runGit`. */
+  run?: GitRunner;
+  /** Kill bounds per git command; default `GIT_TIMEOUTS`. */
+  gitTimeouts?: { cloneMs: number; otherMs: number };
 }
 
 /** A failed git command; the message carries git's last stderr line, never the environment. */
@@ -71,52 +75,92 @@ function gitEnv(): Record<string, string> {
   return { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" };
 }
 
+/** Runs one git command in `cwd`; aborting `signal` kills it. */
+export type GitRunner = (args: string[], cwd: string, signal?: AbortSignal) => Promise<string>;
+
+/**
+ * Kill bounds for one git command. A full clone of melosys-web (41 MB) took 7 s on
+ * a home line (2026-12-07), so 10 min leaves ~85x headroom; every other command
+ * moves at most a fetch's worth of objects.
+ */
+export const GIT_TIMEOUTS = { cloneMs: 600_000, otherMs: 180_000 };
+
+/** `run` with each command killed and rejected once its bound (clone or other) runs out. */
+export function boundedGit(run: GitRunner, bounds: { cloneMs: number; otherMs: number }): GitRunner {
+  return (args, cwd) => {
+    const ms = args[0] === "clone" ? bounds.cloneMs : bounds.otherMs;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new GitError(`git ${args[0]} timed out after ${ms / 1000} s`));
+      }, ms);
+    });
+    return Promise.race([run(args, cwd, abort.signal), timedOut]).finally(() => clearTimeout(timer));
+  };
+}
+
+/** Clone `url` beside `dir` and swap it in, so a cut-off clone never replaces a tree. */
+async function cloneInto(url: string, dir: string, run: GitRunner): Promise<void> {
+  const partial = `${dir}.partial`;
+  await rm(partial, { recursive: true, force: true });
+  await mkdir(join(dir, ".."), { recursive: true });
+  await run(["clone", "--quiet", "--no-recurse-submodules", url, partial], join(dir, ".."));
+  await rm(dir, { recursive: true, force: true });
+  await rename(partial, dir);
+  forgetGithubBase(dir);
+}
+
+/** The branch origin's HEAD names right now (`ls-remote --symref`), so a changed default is followed. */
+async function remoteDefaultBranch(dir: string, run: GitRunner): Promise<string> {
+  const out = await run(["ls-remote", "--symref", "origin", "HEAD"], dir);
+  const m = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(out);
+  if (!m) throw new GitError("git ls-remote: origin's HEAD names no branch");
+  return m[1];
+}
+
 /**
  * Pull the default branch of `url` into `dir` and return the checked-out commit.
  * A missing tree (or one with another origin) is cloned in full: detect_changes
- * needs history. An existing one fetches the default branch by name and detaches
- * at FETCH_HEAD: once HEAD is detached, a bare `git fetch origin` leaves
- * FETCH_HEAD on the alphabetically first remote branch.
+ * needs history. An existing one asks origin for its default branch, fetches it
+ * by name and detaches at FETCH_HEAD: once HEAD is detached, a bare
+ * `git fetch origin` leaves FETCH_HEAD on the alphabetically first remote branch.
+ * If updating an existing tree fails (a lock file left by a killed git, a broken
+ * tree), it is cloned afresh once in the same call; the old tree stays until the
+ * new clone is complete.
  */
 export async function checkoutDefaultBranch(
   url: string,
   dir: string,
-  run: (args: string[], cwd: string) => Promise<string> = runGit,
+  run: GitRunner = runGit,
 ): Promise<{ commit: string; branch: string; cloned: boolean }> {
-  let cloned = false;
   if (existsSync(join(dir, ".git"))) {
     const origin = await run(["remote", "get-url", "origin"], dir).catch(() => null);
-    if (origin !== url) {
-      await rm(dir, { recursive: true, force: true });
-      forgetGithubBase(dir);
+    if (origin === url) {
+      try {
+        const branch = await remoteDefaultBranch(dir, run);
+        await run(["fetch", "--quiet", "origin", `refs/heads/${branch}`], dir);
+        await run(["checkout", "--quiet", "--force", "--detach", "FETCH_HEAD"], dir);
+        return { commit: await run(["rev-parse", "HEAD"], dir), branch, cloned: false };
+      } catch (e) {
+        console.error(`[yggdrasil] sync: updating ${dir} failed (${(e as Error).message}); cloning afresh`);
+      }
     }
   }
-  if (!existsSync(join(dir, ".git"))) {
-    // Clone beside the target and rename, so a cut-off clone never looks like a tree.
-    const partial = `${dir}.partial`;
-    await rm(partial, { recursive: true, force: true });
-    await rm(dir, { recursive: true, force: true });
-    await mkdir(join(dir, ".."), { recursive: true });
-    await run(["clone", "--quiet", "--no-recurse-submodules", url, partial], join(dir, ".."));
-    await rename(partial, dir);
-    forgetGithubBase(dir);
-    cloned = true;
-  }
+  await cloneInto(url, dir, run);
   const ref = await run(["symbolic-ref", "refs/remotes/origin/HEAD"], dir);
   const branch = ref.replace(/^refs\/remotes\/origin\//, "");
-  if (!cloned) {
-    await run(["fetch", "--quiet", "origin", `refs/heads/${branch}`], dir);
-    await run(["checkout", "--quiet", "--force", "--detach", "FETCH_HEAD"], dir);
-  }
-  const commit = await run(["rev-parse", "HEAD"], dir);
-  return { commit, branch, cloned };
+  return { commit: await run(["rev-parse", "HEAD"], dir), branch, cloned: true };
 }
 
 const running = new Set<Subprocess>();
 
 /** Run git with no credential helper and no prompt; throws GitError with git's last stderr line. */
-export async function runGit(args: string[], cwd: string): Promise<string> {
-  const proc = Bun.spawn(["git", "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", ...args], {
+export async function runGit(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
+  // Abort a transfer that stays under 1 KB/s for 60 s (a dead connection).
+  const config = ["-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"];
+  const proc = Bun.spawn(["git", ...config, ...args], {
     cwd,
     env: gitEnv(),
     stdin: "ignore",
@@ -124,6 +168,9 @@ export async function runGit(args: string[], cwd: string): Promise<string> {
     stderr: "pipe",
   });
   running.add(proc);
+  const onAbort = () => terminate(proc);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (signal?.aborted) onAbort();
   try {
     const [out, err, code] = await Promise.all([
       new Response(proc.stdout).text(),
@@ -136,8 +183,19 @@ export async function runGit(args: string[], cwd: string): Promise<string> {
     }
     return out.trim();
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     running.delete(proc);
   }
+}
+
+/**
+ * SIGTERM lets git remove its lock files and end its transport helpers
+ * (SIGKILL orphans `git-remote-http`); SIGKILL follows if it is still alive after 5 s.
+ */
+function terminate(proc: Subprocess) {
+  proc.kill("SIGTERM");
+  const timer = setTimeout(() => proc.kill("SIGKILL"), 5_000);
+  proc.exited.finally(() => clearTimeout(timer));
 }
 
 /**
@@ -169,11 +227,44 @@ export async function withRepoLock<T>(
   }
 }
 
+/**
+ * Resolve once `query` succeeds. At most one query is in flight: each `attemptMs`
+ * without an answer is logged, and a failed query is retried after `pauseMs`.
+ */
+export async function waitForDatabase(
+  query: () => Promise<unknown>,
+  opts: { attemptMs: number; pauseMs: number; log?: (msg: string) => void },
+): Promise<void> {
+  const log = opts.log ?? ((msg) => console.error(`[yggdrasil] sync: waiting for the database: ${msg}`));
+  for (;;) {
+    const call = Promise.resolve()
+      .then(query)
+      .then(() => null, (e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    for (;;) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        call,
+        new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), opts.attemptMs))),
+      ]);
+      clearTimeout(timer);
+      if (outcome === null) return;
+      if (outcome === "timeout") {
+        log(`no answer within ${opts.attemptMs} ms`);
+        continue;
+      }
+      log(outcome.message);
+      break;
+    }
+    await Bun.sleep(opts.pauseMs);
+  }
+}
+
 export function createRepoSync(opts: RepoSyncOptions): RepoSync {
   const states = new Map<string, RepoSyncStatus>(
     opts.repos.map((r) => [r.name, { state: "pending", settled: false, running: false }]),
   );
   const busy = new Set<string>();
+  const git = boundedGit(opts.run ?? runGit, opts.gitTimeouts ?? GIT_TIMEOUTS);
   let passRunning = false;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -193,7 +284,7 @@ export function createRepoSync(opts: RepoSyncOptions): RepoSync {
     const t0 = performance.now();
     try {
       const dir = join(opts.cloneDir, repo.name);
-      const { commit, branch, cloned } = await checkoutDefaultBranch(repo.url, dir);
+      const { commit, branch, cloned } = await checkoutDefaultBranch(repo.url, dir, git);
       console.log(`[yggdrasil] sync: ${repo.name} ${cloned ? "cloned" : "fetched"} ${branch} at ${commit}`);
       if (stopped) return;
       const outcome = await opts.index(repo, dir);
@@ -240,7 +331,7 @@ export function createRepoSync(opts: RepoSyncOptions): RepoSync {
     stop() {
       stopped = true;
       clearTimeout(timer);
-      for (const proc of running) proc.kill("SIGKILL");
+      for (const proc of running) terminate(proc);
     },
     runOnce,
     status() {

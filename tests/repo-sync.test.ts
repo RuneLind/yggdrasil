@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRepoSync, runGit, type IndexOutcome, type RepoSync } from "../src/sync/repo-sync.ts";
+import { createRepoSync, runGit, type GitRunner, type IndexOutcome, type RepoSync } from "../src/sync/repo-sync.ts";
 import type { SyncRepoConfig } from "../src/config.ts";
 import { git } from "./helpers/git.ts";
 
@@ -57,7 +57,16 @@ function deferred() {
 }
 
 /** A sync whose index records the checkout's HEAD; `gate` (when set) holds each index call. */
-function fakeSync(repos: SyncRepoConfig[], opts: { intervalMs?: number; gate?: () => Promise<void>; outcome?: () => IndexOutcome } = {}) {
+function fakeSync(
+  repos: SyncRepoConfig[],
+  opts: {
+    intervalMs?: number;
+    gate?: () => Promise<void>;
+    outcome?: () => IndexOutcome;
+    run?: GitRunner;
+    gitTimeouts?: { cloneMs: number; otherMs: number };
+  } = {},
+) {
   const indexed = new Map<string, string>();
   let calls = 0;
   const sync: RepoSync = createRepoSync({
@@ -71,6 +80,8 @@ function fakeSync(repos: SyncRepoConfig[], opts: { intervalMs?: number; gate?: (
       return opts.outcome?.() ?? { acquired: true };
     },
     indexedCommit: async (name) => indexed.get(name) ?? null,
+    run: opts.run,
+    gitTimeouts: opts.gitTimeouts,
   });
   return { sync, calls: () => calls };
 }
@@ -111,6 +122,66 @@ describe("repo sync: checkout", () => {
     expect(second.sync.status().fx.state).toBe("indexed");
     expect(await git(join(cloneDir, "fx"), "remote", "get-url", "origin")).toBe(other);
   });
+});
+
+describe("repo sync: recovery", () => {
+  test.each([
+    ["index.lock", "index.lock"],
+    ["a remote-tracking ref lock", "refs/remotes/origin/main.lock"],
+    ["HEAD.lock", "HEAD.lock"],
+  ])("a stale %s left by a killed git does not fail the next pass", async (_label, lock) => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    await writeFile(join(cloneDir, "fx", ".git", lock), "");
+    const c2 = await commit("main", "Main.java", "class Main { void after() {} }\n");
+    await sync.runOnce();
+    expect(sync.status().fx).toMatchObject({ state: "indexed", commit: c2 });
+    expect(await git(join(cloneDir, "fx"), "rev-parse", "HEAD")).toBe(c2);
+  });
+
+  test("follows a changed default branch, and survives the old one's deletion", async () => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    await git(remote, "symbolic-ref", "HEAD", "refs/heads/aaa-feature");
+    await sync.runOnce();
+    expect(sync.status().fx).toMatchObject({ state: "indexed", commit: await git(remote, "rev-parse", "aaa-feature") });
+
+    await git(remote, "branch", "-D", "main");
+    const c3 = await commit("aaa-feature", "Feature.java", "class Feature { void y() {} }\n");
+    await sync.runOnce();
+    expect(sync.status().fx).toMatchObject({ state: "indexed", commit: c3 });
+  });
+
+  test("a git command that never ends settles its repo as failed and the next repo still runs", async () => {
+    const hung = "https://hangs.invalid/x.git";
+    const run: GitRunner = (args, cwd, signal) => (args.includes(hung) ? new Promise(() => {}) : runGit(args, cwd, signal));
+    const { sync } = fakeSync(
+      [{ name: "stuck", url: hung }, { name: "fx", url: remote }],
+      { run, gitTimeouts: { cloneMs: 300, otherMs: 300 } },
+    );
+    await sync.runOnce();
+    expect(sync.status().stuck).toMatchObject({ state: "failed", settled: true, reason: "git clone timed out after 0.3 s" });
+    expect(sync.status().fx.state).toBe("indexed");
+    expect(sync.allSettled()).toBe(true);
+  });
+
+  test("a clone from a server that never answers is killed at the bound", async () => {
+    // Accepts the connection and never writes a byte: a dead peer.
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    try {
+      const url = `http://127.0.0.1:${server.port}/x.git`;
+      const { sync } = fakeSync([{ name: "stuck", url }, { name: "fx", url: remote }], { gitTimeouts: { cloneMs: 1_000, otherMs: 1_000 } });
+      await sync.runOnce();
+      expect(sync.status().stuck).toMatchObject({ state: "failed", reason: "git clone timed out after 1 s" });
+      expect(sync.status().fx.state).toBe("indexed");
+      await Bun.sleep(200);
+      // The killed clone leaves no transport helper behind.
+      const left = Bun.spawnSync(["pgrep", "-f", `127.0.0.1:${server.port}/x.git`]).stdout.toString().trim();
+      expect(left).toBe("");
+    } finally {
+      server.stop(true);
+    }
+  }, 10_000);
 });
 
 describe("repo sync: settling and readiness", () => {

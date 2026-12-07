@@ -2,7 +2,7 @@ import { parseSyncRepos } from "../config.ts";
 import { sql } from "../db/connection.ts";
 import { getRepo } from "../db/repos.ts";
 import { indexRepo } from "../indexer/index.ts";
-import { createRepoSync, withRepoLock, type RepoSync } from "./repo-sync.ts";
+import { createRepoSync, waitForDatabase, withRepoLock, type RepoSync } from "./repo-sync.ts";
 
 export const DEFAULT_CLONE_DIR = "/tmp/repos";
 export const DEFAULT_SYNC_INTERVAL_SECONDS = 600;
@@ -34,17 +34,7 @@ export function repoSyncFromEnv(
       return { acquired: r.acquired };
     },
     indexedCommit: async (name) => (await getRepo(name))?.last_commit ?? null,
-    waitForDb: async () => {
-      for (;;) {
-        try {
-          await sql`SELECT 1`;
-          return;
-        } catch (e) {
-          console.error("[yggdrasil] sync: waiting for the database:", (e as Error).message);
-          await Bun.sleep(2_000);
-        }
-      }
-    },
+    waitForDb: () => waitForDatabase(() => sql`SELECT 1`, { attemptMs: 2_000, pauseMs: 2_000 }),
   });
   console.log(
     `[yggdrasil] sync: ${repos.length} repo(s) into ${sync.cloneDir}, every ${intervalMs / 1000} s: ${repos.map((r) => r.name).join(", ")}`,
