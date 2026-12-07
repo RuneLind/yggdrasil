@@ -83,6 +83,10 @@ export interface ParsedPostgresUrl {
   /** The host as written in the URL — needed to restore the hostname check
    *  under `verify-full`, which postgres.js otherwise skips (see below). */
   host: string;
+  /** Port as written, `""` when the URL names none. */
+  port: string;
+  /** The database name (the path without its leading `/`), for log lines. */
+  database: string;
   /** `ssl*` parameters removed without being consumed, for the log line. */
   dropped: string[];
 }
@@ -107,7 +111,19 @@ export interface ParsedPostgresUrl {
  * friends are startup parameters the server really does understand.
  */
 export function parsePostgresUrl(raw: string): ParsedPostgresUrl {
-  const url = new URL(repairDoubleQuestionMark(raw));
+  // Neither error below may quote `raw`: it carries the password, and the
+  // caller prints the message. The runtime's own `new URL` error does quote it.
+  let url: URL;
+  try {
+    url = new URL(repairDoubleQuestionMark(raw));
+  } catch {
+    throw new Error("The database URL cannot be parsed as a URL.");
+  }
+  // A scheme-less `user:pw@host/db` parses with `user:` as the scheme and the
+  // password in the path; postgres.js then dials its localhost default.
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    throw new Error("The database URL must start with postgres:// or postgresql://.");
+  }
 
   // ONE ordered pass over the entries, and both properties of it are load-bearing.
   //
@@ -164,8 +180,18 @@ export function parsePostgresUrl(raw: string): ParsedPostgresUrl {
     sslrootcert: consumed.sslrootcert,
     host: url.hostname.replace(/^\[|\]$/g, ""),
     hostIsIp: isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0,
+    port: url.port,
+    database: safeDecode(url.pathname.replace(/^\//, "")),
     dropped,
   };
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /**

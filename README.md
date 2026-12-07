@@ -446,7 +446,7 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | `postgresql://muninn:muninn@127.0.0.1:5435/muninn` | Postgres connection (requires pgvector). `sslmode`, `sslcert`, `sslkey` and `sslrootcert` query parameters are read and turned into a TLS client config (the server and migrations log one `Database TLS:` line). |
+| `DATABASE_URL` | `postgresql://muninn:muninn@127.0.0.1:5435/muninn` | Postgres connection (requires pgvector). Must start with `postgres://` or `postgresql://`; anything else is refused. `sslmode`, `sslcert`, `sslkey` and `sslrootcert` query parameters are read and turned into a TLS client config (the server and migrations log one `Database TLS:` line). |
 | `DB_URL` | _(unset)_ | The name NAIS injects (`envVarPrefix: DB`). `bun run db:migrate` falls back to it when `DATABASE_URL` is unset; `scripts/nais-entrypoint.ts` copies it into `DATABASE_URL`. |
 | `YGGDRASIL_PORT` | `9130` | MCP server port |
 | `YGGDRASIL_HOST` | `127.0.0.1` | Address the server binds. Set `0.0.0.0` in a container. |

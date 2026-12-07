@@ -88,8 +88,8 @@ if (import.meta.main) {
   let sql: postgres.Sql;
   try {
     // Host and database only, never credentials.
-    const target = new URL(parsePostgresUrl(url).url);
-    console.log(`Database: ${target.hostname}:${target.port || "5432"}${target.pathname}`);
+    const target = parsePostgresUrl(url);
+    console.log(`Database: ${target.host}:${target.port || "5432"}/${target.database}`);
     const opened = openPostgres(url, { max: 1, onnotice: () => {} });
     console.log(tlsLogLine(opened.notes));
     sql = opened.sql;

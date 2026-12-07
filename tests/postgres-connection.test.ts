@@ -237,6 +237,66 @@ describe("resolvePostgresConnection", () => {
   });
 });
 
+describe("URLs that are not postgres URLs", () => {
+  // Without a scheme, `user:` parses as the scheme and the password lands in
+  // the path — which the migrate log line used to print.
+  const SCHEMELESS = "ygg:s3cretpw@10.9.9.9:5432/ygg";
+
+  test("a scheme-less URL is refused without echoing the password", () => {
+    let message = "";
+    try {
+      parsePostgresUrl(SCHEMELESS);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("postgres://");
+    expect(message).not.toContain("s3cretpw");
+    expect(() => openPostgres(SCHEMELESS)).toThrow(/postgres:\/\//);
+  });
+
+  test("an unparseable URL is refused without echoing it", () => {
+    // The runtime's own `new URL` error quotes its input.
+    let message = "";
+    try {
+      parsePostgresUrl("not a url s3cretpw");
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("cannot be parsed");
+    expect(message).not.toContain("s3cretpw");
+  });
+
+  test("both postgres schemes are accepted, and host, port and database come back parsed", () => {
+    const p = parsePostgresUrl("postgres://u:pw@db.example:6543/my%20db?sslmode=require");
+    expect([p.host, p.port, p.database]).toEqual(["db.example", "6543", "my db"]);
+    expect(parsePostgresUrl("postgresql://u:pw@h/db").port).toBe("");
+  });
+
+  test("migrate --check refuses it and never prints the password", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    // A cwd with no .env, so Bun cannot load a DATABASE_URL that wins over DB_URL.
+    const cwd = mkdtempSync(join(tmpdir(), "ygg-migrate-"));
+    const env: Record<string, string | undefined> = { ...process.env, DB_URL: SCHEMELESS };
+    delete env.DATABASE_URL;
+    const child = Bun.spawn(
+      [process.execPath, join(import.meta.dir, "..", "scripts/migrate.ts"), "--check"],
+      { cwd, env, stdout: "pipe", stderr: "pipe" },
+    );
+    const timer = setTimeout(() => child.kill(), 15_000);
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    clearTimeout(timer);
+    expect(out + err).not.toContain("s3cretpw");
+    expect(err).toContain("Cannot use this database URL");
+    expect(code).toBe(1);
+  }, 20_000);
+});
+
 describe("openPostgres wiring", () => {
   /**
    * The JOIN, which the two pure functions above cannot pin between them: a
@@ -281,9 +341,15 @@ describe("openPostgres wiring", () => {
 
 describe("call sites", () => {
   /**
-   * The pin that keeps this fix from going inert. A fourth `postgres(` written
+   * The pin that keeps this fix from going inert. A new `postgres(` written
    * next year would compile, pass every test, work on a laptop and fail only in
    * the pod — which is the exact failure mode this module was added for.
+   *
+   * Two rules, because a call alone can be renamed: no file but the module
+   * itself may import a VALUE from the driver (an aliased default import, a
+   * namespace import, `require`, a dynamic import — `import type` is fine),
+   * and no file may call `postgres(`. Tests are walked too: they dial the
+   * test database through `openPostgres` like everything else.
    *
    * Walked in JS rather than shelled out to `grep`: the first version of this
    * test ran `grep -rn --include=*.ts …` through Bun's shell, which refused the
@@ -294,6 +360,40 @@ describe("call sites", () => {
     // The one legitimate construction.
     "src/db/postgres-connection.ts",
   ]);
+
+  // Built from parts so this file's own source does not match it.
+  const DRIVER = `["']${"postgres"}["']`;
+  const VALUE_IMPORT = new RegExp(
+    `\\b(?:import|export)\\s+(?!type\\b)[^;'"]*?\\bfrom\\s*${DRIVER}` +
+      `|\\brequire\\s*\\(\\s*${DRIVER}\\s*\\)` +
+      `|\\bimport\\s*\\(\\s*${DRIVER}\\s*\\)`,
+    "g",
+  );
+  const CALL = /(^|[^.\w])postgres\(/;
+
+  /** Offending snippets in one file's source; comment lines are skipped. */
+  const offendingLines = (source: string): string[] => {
+    const code = source
+      .split("\n")
+      .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
+      .join("\n");
+    const found = [...code.matchAll(VALUE_IMPORT)].map((m) => m[0].replace(/\s+/g, " "));
+    for (const line of code.split("\n")) if (CALL.test(line)) found.push(line.trim());
+    return found;
+  };
+
+  test("the scanner catches every way to get at the driver", () => {
+    const q = '"' + "postgres" + '"';
+    expect(offendingLines(`import pg from ${q};\nconst db = pg(url);`)).toHaveLength(1);
+    expect(offendingLines(`import * as pg from ${q};`)).toHaveLength(1);
+    expect(offendingLines(`import pg, {\n  type Sql,\n} from ${q};`)).toHaveLength(1);
+    expect(offendingLines(`const pg = require(${q});`)).toHaveLength(1);
+    expect(offendingLines(`const pg = (await import(${q})).default;`)).toHaveLength(1);
+    expect(offendingLines(`export { default } from ${q};`)).toHaveLength(1);
+    expect(offendingLines(`const db = ${"postgres"}(url);`)).toHaveLength(1);
+    expect(offendingLines(`import type postgres from ${q};`)).toEqual([]);
+    expect(offendingLines(`import { openPostgres } from "../src/db/postgres-connection.ts";`)).toEqual([]);
+  });
 
   test("nothing constructs a postgres client except openPostgres", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
@@ -310,18 +410,14 @@ describe("call sites", () => {
 
     const root = join(import.meta.dir, "..");
     const offenders: string[] = [];
-    // `scripts/` is walked too: those are the operator tools a `kubectl debug`
-    // runs inside the pod, against the nais URL.
-    for (const file of [...walk(join(root, "src")), ...walk(join(root, "scripts"))]) {
-      const rel = relative(root, file);
-      // Tests dial the local test database directly and legitimately.
-      if (EXEMPT.has(rel) || rel.endsWith(".test.ts")) continue;
-      const lines = readFileSync(file, "utf8").split("\n");
-      lines.forEach((line, i) => {
-        const code = line.trim();
-        if (code.startsWith("*") || code.startsWith("//") || code.startsWith("/*")) return;
-        if (/(^|[^.\w])postgres\(/.test(line)) offenders.push(`${rel}:${i + 1}: ${code}`);
-      });
+    // `scripts/` holds the operator tools a `kubectl debug` runs inside the pod;
+    // `tests/` (helpers included) is walked so the claim covers the whole repo.
+    for (const dir of ["src", "scripts", "tests"]) {
+      for (const file of walk(join(root, dir))) {
+        const rel = relative(root, file);
+        if (EXEMPT.has(rel)) continue;
+        for (const hit of offendingLines(readFileSync(file, "utf8"))) offenders.push(`${rel}: ${hit}`);
+      }
     }
 
     expect(offenders).toEqual([]);

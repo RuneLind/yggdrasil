@@ -1,5 +1,5 @@
 import { describe, test, expect, afterAll } from "bun:test";
-import postgres from "postgres";
+import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
 
 /**
  * Focused test for the FTS OR-fallback (F2) swap mechanism in hybrid search.
@@ -20,12 +20,11 @@ import postgres from "postgres";
  * Keep the swap expression here in sync with hybrid-search.ts.
  */
 
-const DATABASE_URL =
-  process.env.DATABASE_URL || "postgresql://muninn:muninn@127.0.0.1:5435/muninn";
+const DATABASE_URL = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
 
 // Dedicated short-lived connection so a missing DB skips fast (3s) instead of
 // hanging on the shared pool's longer connect timeout.
-const db = postgres(DATABASE_URL, { max: 1, connect_timeout: 3, idle_timeout: 5 });
+const db = openPostgres(DATABASE_URL, { max: 1, connect_timeout: 3, idle_timeout: 5 }).sql;
 
 let DB_AVAILABLE = false;
 try {
