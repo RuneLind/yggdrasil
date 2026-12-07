@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRepoSync, runGit, type GitRunner, type IndexOutcome, type RepoSync } from "../src/sync/repo-sync.ts";
@@ -182,6 +183,101 @@ describe("repo sync: recovery", () => {
       server.stop(true);
     }
   }, 10_000);
+});
+
+describe("repo sync: stop and swap", () => {
+  test("stop() while an existing clone's ls-remote hangs starts no fallback clone", async () => {
+    // Accepts the connection and never writes a byte: a dead peer.
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    const url = `http://127.0.0.1:${server.port}/x.git`;
+    const alive = () => Bun.spawnSync(["pgrep", "-fl", `127.0.0.1:${server.port}/x.git`]).stdout.toString().trim();
+    try {
+      const first = fakeSync([{ name: "fx", url: remote }]);
+      await first.sync.runOnce();
+      await git(join(cloneDir, "fx"), "remote", "set-url", "origin", url);
+      const { sync } = fakeSync([{ name: "fx", url }], { gitTimeouts: { cloneMs: 5_000, otherMs: 5_000 } });
+      const pass = sync.runOnce();
+      const deadline = Date.now() + 3_000;
+      while (alive() === "" && Date.now() < deadline) await Bun.sleep(20);
+      // ls-remote is talking to the dead peer (its transport helper names the url).
+      expect(alive()).toContain("remote-http");
+      sync.stop();
+      await Bun.sleep(1_000);
+      expect(alive()).toBe("");
+      expect(existsSync(join(cloneDir, "fx.partial"))).toBe(false);
+      await pass;
+      expect(sync.status().fx).toMatchObject({ state: "failed", running: false });
+      // The failure names the command stop() cut, not a clone after it.
+      expect(sync.status().fx.reason).toMatch(/^git ls-remote failed/);
+    } finally {
+      Bun.spawnSync(["pkill", "-f", `127.0.0.1:${server.port}/x.git`]);
+      server.stop(true);
+    }
+  }, 15_000);
+
+  test("no git command starts after stop(), even between two commands", async () => {
+    const first = fakeSync([{ name: "fx", url: remote }]);
+    await first.sync.runOnce();
+    const started: string[] = [];
+    let sync!: RepoSync;
+    const run: GitRunner = async (args, cwd, signal) => {
+      started.push(args[0]);
+      const out = await runGit(args, cwd, signal);
+      // ls-remote answers, but the sync stopped while it ran.
+      if (args[0] === "ls-remote") sync.stop();
+      return out;
+    };
+    sync = fakeSync([{ name: "fx", url: remote }], { run }).sync;
+    await sync.runOnce();
+    expect(started).toEqual(["remote", "ls-remote"]);
+    expect(sync.status().fx).toMatchObject({ state: "failed", reason: "git fetch not started: the sync stopped" });
+  });
+
+  test("a fallback clone swaps the tree in without a moment where it is missing", async () => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    const dir = join(cloneDir, "fx");
+    // Untracked bulk, so deleting the old tree takes many event-loop turns.
+    await mkdir(join(dir, "bulk"));
+    await Promise.all(Array.from({ length: 1_500 }, (_, i) => writeFile(join(dir, "bulk", `f${i}`), "x")));
+    await writeFile(join(dir, ".git", "index.lock"), "");
+    let done = false;
+    let polls = 0;
+    let misses = 0;
+    const poller = (async () => {
+      while (!done) {
+        polls++;
+        if (!existsSync(join(dir, ".git"))) misses++;
+        await new Promise((r) => setImmediate(r));
+      }
+    })();
+    await sync.runOnce();
+    done = true;
+    await poller;
+    expect(sync.status().fx.state).toBe("indexed");
+    expect(existsSync(join(dir, "bulk"))).toBe(false);
+    expect(polls).toBeGreaterThan(10);
+    expect(misses).toBe(0);
+    expect(existsSync(join(cloneDir, "fx.old"))).toBe(false);
+  });
+
+  test("a swap cut off between its renames is put back; a stray aside dir is deleted", async () => {
+    const { sync } = fakeSync([{ name: "fx", url: remote }]);
+    await sync.runOnce();
+    const dir = join(cloneDir, "fx");
+    await writeFile(join(dir, "marker"), "kept");
+    const { rename } = await import("node:fs/promises");
+    await rename(dir, join(cloneDir, "fx.old"));
+    await sync.runOnce();
+    expect(sync.status().fx.state).toBe("indexed");
+    expect(existsSync(join(dir, "marker"))).toBe(true);
+    expect(existsSync(join(cloneDir, "fx.old"))).toBe(false);
+
+    await mkdir(join(cloneDir, "fx.old"));
+    await sync.runOnce();
+    expect(existsSync(join(cloneDir, "fx.old"))).toBe(false);
+    expect(existsSync(join(dir, "marker"))).toBe(true);
+  });
 });
 
 describe("repo sync: settling and readiness", () => {

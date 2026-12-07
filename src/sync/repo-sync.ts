@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
@@ -101,15 +101,42 @@ export function boundedGit(run: GitRunner, bounds: { cloneMs: number; otherMs: n
   };
 }
 
-/** Clone `url` beside `dir` and swap it in, so a cut-off clone never replaces a tree. */
+/** Where `cloneInto` puts the old tree while it swaps the new one in. */
+const asideOf = (dir: string) => `${dir}.old`;
+
+/**
+ * A swap cut off between its two renames left `<dir>.old` and no `<dir>`: put it
+ * back. Any other leftover `<dir>.old` is deleted.
+ */
+async function recoverAside(dir: string): Promise<void> {
+  const aside = asideOf(dir);
+  if (!existsSync(aside)) return;
+  if (!existsSync(dir)) await rename(aside, dir);
+  else await rm(aside, { recursive: true, force: true });
+}
+
+/**
+ * Clone `url` beside `dir` and swap it in, so a cut-off clone never replaces a
+ * tree. Both renames run synchronously, back to back: no tool call sees the
+ * directory missing between them. The old tree is deleted after the swap.
+ */
 async function cloneInto(url: string, dir: string, run: GitRunner): Promise<void> {
   const partial = `${dir}.partial`;
+  const aside = asideOf(dir);
   await rm(partial, { recursive: true, force: true });
+  await rm(aside, { recursive: true, force: true });
   await mkdir(join(dir, ".."), { recursive: true });
   await run(["clone", "--quiet", "--no-recurse-submodules", url, partial], join(dir, ".."));
-  await rm(dir, { recursive: true, force: true });
-  await rename(partial, dir);
+  const hadTree = existsSync(dir);
+  if (hadTree) renameSync(dir, aside);
+  try {
+    renameSync(partial, dir);
+  } catch (e) {
+    if (hadTree) renameSync(aside, dir);
+    throw e;
+  }
   forgetGithubBase(dir);
+  await rm(aside, { recursive: true, force: true });
 }
 
 /** The branch origin's HEAD names right now (`ls-remote --symref`), so a changed default is followed. */
@@ -128,13 +155,16 @@ async function remoteDefaultBranch(dir: string, run: GitRunner): Promise<string>
  * `git fetch origin` leaves FETCH_HEAD on the alphabetically first remote branch.
  * If updating an existing tree fails (a lock file left by a killed git, a broken
  * tree), it is cloned afresh once in the same call; the old tree stays until the
- * new clone is complete.
+ * new clone is complete. Once `signal` is aborted (the sync stopped), a failed
+ * update is rethrown, never followed by a clone.
  */
 export async function checkoutDefaultBranch(
   url: string,
   dir: string,
   run: GitRunner = runGit,
+  signal?: AbortSignal,
 ): Promise<{ commit: string; branch: string; cloned: boolean }> {
+  await recoverAside(dir);
   if (existsSync(join(dir, ".git"))) {
     const origin = await run(["remote", "get-url", "origin"], dir).catch(() => null);
     if (origin === url) {
@@ -144,6 +174,7 @@ export async function checkoutDefaultBranch(
         await run(["checkout", "--quiet", "--force", "--detach", "FETCH_HEAD"], dir);
         return { commit: await run(["rev-parse", "HEAD"], dir), branch, cloned: false };
       } catch (e) {
+        if (signal?.aborted) throw e;
         console.error(`[yggdrasil] sync: updating ${dir} failed (${(e as Error).message}); cloning afresh`);
       }
     }
@@ -228,34 +259,57 @@ export async function withRepoLock<T>(
 }
 
 /**
- * Resolve once `query` succeeds. At most one query is in flight: each `attemptMs`
- * without an answer is logged, and a failed query is retried after `pauseMs`.
+ * Resolve once `query` succeeds; a failed query is retried after `pauseMs`, for
+ * as long as it takes. Each `attemptMs` without an answer is logged. A query
+ * with no answer after `staleAttempts` attempts (a half-open pooled connection)
+ * is left pending and a fresh one starts beside it; an answer from any of them
+ * ends the wait. When `maxPending` queries are stuck that way, the wait ends
+ * anyway: the sync pass then runs and settles each repo with its own failure.
  */
 export async function waitForDatabase(
   query: () => Promise<unknown>,
-  opts: { attemptMs: number; pauseMs: number; log?: (msg: string) => void },
+  opts: { attemptMs: number; pauseMs: number; staleAttempts?: number; maxPending?: number; log?: (msg: string) => void },
 ): Promise<void> {
   const log = opts.log ?? ((msg) => console.error(`[yggdrasil] sync: waiting for the database: ${msg}`));
-  for (;;) {
-    const call = Promise.resolve()
+  const staleAttempts = opts.staleAttempts ?? 5;
+  const maxPending = opts.maxPending ?? 3;
+  type Settled = { call: Promise<Settled>; error: Error | null };
+  const pending = new Set<Promise<Settled>>();
+  const start = () => {
+    const call: Promise<Settled> = Promise.resolve()
       .then(query)
-      .then(() => null, (e: unknown) => (e instanceof Error ? e : new Error(String(e))));
-    for (;;) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const outcome = await Promise.race([
-        call,
-        new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), opts.attemptMs))),
-      ]);
-      clearTimeout(timer);
-      if (outcome === null) return;
-      if (outcome === "timeout") {
-        log(`no answer within ${opts.attemptMs} ms`);
-        continue;
+      .then(
+        () => ({ call, error: null }),
+        (e: unknown) => ({ call, error: e instanceof Error ? e : new Error(String(e)) }),
+      );
+    pending.add(call);
+  };
+  start();
+  let unanswered = 0;
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      ...pending,
+      new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), opts.attemptMs))),
+    ]);
+    clearTimeout(timer);
+    if (outcome === "timeout") {
+      log(`no answer within ${opts.attemptMs} ms`);
+      if (++unanswered < staleAttempts) continue;
+      unanswered = 0;
+      if (pending.size >= maxPending) {
+        log(`${pending.size} queries stuck without an answer; running the sync pass anyway`);
+        return;
       }
-      log(outcome.message);
-      break;
+      start();
+      continue;
     }
+    if (outcome.error === null) return;
+    pending.delete(outcome.call);
+    log(outcome.error.message);
+    unanswered = 0;
     await Bun.sleep(opts.pauseMs);
+    if (pending.size === 0) start();
   }
 }
 
@@ -264,7 +318,12 @@ export function createRepoSync(opts: RepoSyncOptions): RepoSync {
     opts.repos.map((r) => [r.name, { state: "pending", settled: false, running: false }]),
   );
   const busy = new Set<string>();
-  const git = boundedGit(opts.run ?? runGit, opts.gitTimeouts ?? GIT_TIMEOUTS);
+  const bounded = boundedGit(opts.run ?? runGit, opts.gitTimeouts ?? GIT_TIMEOUTS);
+  const stopping = new AbortController();
+  // After stop() no git command starts: one started then would not be in the set
+  // stop() terminated, and the process exit would orphan it.
+  const git: GitRunner = (args, cwd) =>
+    stopping.signal.aborted ? Promise.reject(new GitError(`git ${args[0]} not started: the sync stopped`)) : bounded(args, cwd);
   let passRunning = false;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -284,7 +343,7 @@ export function createRepoSync(opts: RepoSyncOptions): RepoSync {
     const t0 = performance.now();
     try {
       const dir = join(opts.cloneDir, repo.name);
-      const { commit, branch, cloned } = await checkoutDefaultBranch(repo.url, dir, git);
+      const { commit, branch, cloned } = await checkoutDefaultBranch(repo.url, dir, git, stopping.signal);
       console.log(`[yggdrasil] sync: ${repo.name} ${cloned ? "cloned" : "fetched"} ${branch} at ${commit}`);
       if (stopped) return;
       const outcome = await opts.index(repo, dir);
@@ -330,6 +389,7 @@ export function createRepoSync(opts: RepoSyncOptions): RepoSync {
     },
     stop() {
       stopped = true;
+      stopping.abort();
       clearTimeout(timer);
       for (const proc of running) terminate(proc);
     },

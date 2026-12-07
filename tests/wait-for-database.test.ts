@@ -39,4 +39,34 @@ describe("waitForDatabase", () => {
     expect(calls).toBe(3);
     expect(logs).toEqual(["connection refused", "connection refused"]);
   });
+
+  test("a query stuck for good is left pending and a fresh one answers", async () => {
+    const logs: string[] = [];
+    let calls = 0;
+    const wait = waitForDatabase(
+      () => (++calls === 1 ? new Promise(() => {}) : Promise.resolve()),
+      { attemptMs: 20, pauseMs: 10, staleAttempts: 3, log: (m) => logs.push(m) },
+    );
+    const ended = await Promise.race([wait.then(() => "resolved"), Bun.sleep(1_000).then(() => "still waiting")]);
+    expect(ended).toBe("resolved");
+    expect(calls).toBe(2);
+    expect(logs).toEqual(Array(3).fill("no answer within 20 ms"));
+  });
+
+  test("when maxPending queries are stuck, the wait ends instead of piling up more", async () => {
+    const logs: string[] = [];
+    let calls = 0;
+    const wait = waitForDatabase(
+      () => {
+        calls++;
+        return new Promise(() => {});
+      },
+      { attemptMs: 20, pauseMs: 10, staleAttempts: 2, maxPending: 3, log: (m) => logs.push(m) },
+    );
+    const ended = await Promise.race([wait.then(() => "resolved"), Bun.sleep(1_000).then(() => "still waiting")]);
+    expect(ended).toBe("resolved");
+    expect(calls).toBe(3);
+    expect(logs.at(-1)).toBe("3 queries stuck without an answer; running the sync pass anyway");
+    expect(logs.filter((m) => m.startsWith("no answer")).length).toBe(6);
+  });
 });
