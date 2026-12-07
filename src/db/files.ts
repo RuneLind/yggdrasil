@@ -73,6 +73,29 @@ export async function setFilePackages(rows: { fileId: string; packageName: strin
   }
 }
 
+/**
+ * Links pair a symbol's lines with `ci_files.link_commit`, so a changed file's commit
+ * is cleared before its old symbols go and set only once the new ones are stored:
+ * a reader then sees old lines with the old commit, no commit, or new with new.
+ */
+export async function clearFileLink(fileId: string): Promise<void> {
+  await sql`UPDATE ci_files SET link_commit = NULL WHERE id = ${fileId}`;
+}
+
+export async function setFileLink(fileId: string, commit: string): Promise<void> {
+  await sql`UPDATE ci_files SET link_commit = ${commit} WHERE id = ${fileId}`;
+}
+
+/** Move unchanged files' link to `commit`: their content, and so their lines, are the same there. */
+export async function setUnchangedFileLinks(fileIds: string[], commit: string, chunkSize = 5000): Promise<void> {
+  for (let i = 0; i < fileIds.length; i += chunkSize) {
+    await sql`
+      UPDATE ci_files SET link_commit = ${commit}
+      WHERE id = ANY(${sql.array(fileIds.slice(i, i + chunkSize))}::uuid[]) AND link_commit IS DISTINCT FROM ${commit}
+    `;
+  }
+}
+
 export async function deleteFileData(fileId: string): Promise<void> {
   // ci_symbols cascade-deletes ci_edges via FK; import_map needs explicit delete
   await Promise.all([

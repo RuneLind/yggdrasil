@@ -1,0 +1,269 @@
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Subprocess } from "bun";
+import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
+import { git } from "./helpers/git.ts";
+
+/**
+ * github.com links on tool results, on a fresh database per describe:
+ * - during a re-index paused after Phase 1, and after a run that fails there, every
+ *   `github_url` is absent or opens lines holding the symbol at the commit it names;
+ * - with the source tree gone, search results still carry links;
+ * - a sync repo whose first clone failed on a fresh database is reported as a
+ *   missing tree with the sync's reason, not as an unknown repo.
+ * Gated on YGGDRASIL_INTEGRATION_TESTS=1.
+ */
+const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
+const ROOT = join(import.meta.dir, "..");
+const ADMIN_URL = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
+const SVC = "src/main/java/p/Svc.java";
+
+function urlFor(db: string): string {
+  const u = new URL(ADMIN_URL);
+  u.pathname = `/${db}`;
+  return u.toString();
+}
+
+function freePort(): number {
+  const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const port = s.port!;
+  s.stop(true);
+  return port;
+}
+
+async function withDb<T>(url: string, fn: (sql: ReturnType<typeof openPostgres>["sql"]) => Promise<T>): Promise<T> {
+  const { sql } = openPostgres(url, { max: 1, onnotice: () => {} });
+  try {
+    return await fn(sql);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+async function until(cond: () => boolean | Promise<boolean>, ms: number, what: string) {
+  const deadline = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await Bun.sleep(50);
+  }
+}
+
+/** A scratch database with the schema, and the server entry `helper` on it. */
+function serverHarness(helper: string, extraEnv: () => Record<string, string>) {
+  const db = `ygg_links_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const port = freePort();
+  const h = {
+    base: `http://127.0.0.1:${port}`,
+    child: null as Subprocess<"pipe", "pipe", "inherit"> | null,
+    stdout: "",
+    session: "",
+    nextId: 10,
+    env: {} as Record<string, string>,
+    async start() {
+      await withDb(ADMIN_URL, (sql) => sql.unsafe(`CREATE DATABASE ${db}`));
+      const env = h.env;
+      for (const [k, v] of Object.entries(process.env)) {
+        if (v !== undefined && k !== "DATABASE_URL" && k !== "DB_URL" && !k.startsWith("YGGDRASIL_")) env[k] = v;
+      }
+      env.DATABASE_URL = urlFor(db);
+      const migrate = Bun.spawnSync([process.execPath, join(ROOT, "scripts/migrate.ts")], { cwd: ROOT, env, stdout: "ignore", stderr: "inherit" });
+      if (migrate.exitCode !== 0) throw new Error("migrate failed");
+      await h.spawn();
+    },
+    /** Start the server process on the database, with a new MCP session. */
+    async spawn() {
+      const env = h.env;
+      h.session = "";
+      h.child = Bun.spawn([process.execPath, join(ROOT, helper)], {
+        cwd: ROOT,
+        env: { ...env, YGGDRASIL_PORT: String(port), ...extraEnv() },
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "inherit",
+      });
+      (async () => {
+        const decoder = new TextDecoder();
+        for await (const chunk of h.child!.stdout) h.stdout += decoder.decode(chunk);
+      })();
+      await until(async () => (await fetch(`${h.base}/api/live`).catch(() => null))?.ok === true, 30_000, "/api/live");
+      await h.mcp({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "0" } },
+      });
+    },
+    async kill() {
+      const c = h.child;
+      if (c && c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+      await c?.exited;
+    },
+    async stop() {
+      await h.kill();
+      await withDb(ADMIN_URL, (sql) => sql.unsafe(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`));
+    },
+    async mcp(body: unknown) {
+      const res = await fetch(`${h.base}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(h.session ? { "mcp-session-id": h.session } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+      if (!h.session) h.session = res.headers.get("mcp-session-id") ?? "";
+      const text = await res.text();
+      const data = text.split("\n").find((l) => l.startsWith("data:"));
+      return data ? JSON.parse(data.slice(5)) : null;
+    },
+    async tool(name: string, args: Record<string, unknown> = {}): Promise<string> {
+      return (await h.mcp({ jsonrpc: "2.0", id: h.nextId++, method: "tools/call", params: { name, arguments: args } })).result.content[0].text;
+    },
+  };
+  return h;
+}
+
+const svc = (pad: number) => `package p;
+
+public class Svc {
+${"    int pad() { return 0; }\n".repeat(pad)}
+    public int target() { return helper(); }
+
+    int helper() { return 1; }
+}
+`;
+
+describe.skipIf(!RUN)("github.com links pair lines with their commit", () => {
+  const h = serverHarness("tests/helpers/link-server.ts", () => ({}));
+  let root: string;
+  let work: string;
+
+  async function commit(content: string): Promise<string> {
+    await writeFile(join(work, SVC), content);
+    await git(work, "add", "-A");
+    await git(work, "commit", "-q", "-m", "change");
+    return git(work, "rev-parse", "HEAD");
+  }
+
+  /** Send an index line; resolve when the helper prints `until`. */
+  async function index(mode: "run" | "pause" | "fail", until_: string) {
+    const from = h.stdout.length;
+    h.child!.stdin.write(`index demo ${work} ${mode}\n`);
+    h.child!.stdin.flush();
+    await until(() => h.stdout.slice(from).includes(until_), 30_000, `index ${mode} → ${until_}`);
+  }
+
+  /** Every linked item from symbol_context on p.Svc.target and p.Caller.call, and search "target" and "call". */
+  async function linkedItems(): Promise<any[]> {
+    const items: any[] = [];
+    for (const qn of ["p.Svc.target", "p.Caller.call"]) {
+      const ctx = JSON.parse(await h.tool("symbol_context", { qualified_name: qn }));
+      items.push(ctx.symbol, ...Object.values(ctx).filter(Array.isArray).flat());
+    }
+    for (const query of ["target", "call"]) items.push(...JSON.parse(await h.tool("search", { query })));
+    return items.filter((i) => i.github_url);
+  }
+
+  /** Links whose start line, read at the commit they name, does not hold the symbol's name. */
+  async function wrongLinks(items: any[], tree: string): Promise<string[]> {
+    const wrong: string[] = [];
+    for (const i of items) {
+      const m = /^https:\/\/github\.com\/acme\/demo\/blob\/([0-9a-f]{40})\/(.+)#L(\d+)-L(\d+)$/.exec(i.github_url);
+      if (!m || m[1] !== i.commit) {
+        wrong.push(`malformed ${i.github_url}`);
+        continue;
+      }
+      const lines = (await git(tree, "show", `${m[1]}:${m[2]}`)).split("\n");
+      if (!lines[Number(m[3]) - 1]?.includes(i.name)) wrong.push(`${i.name} at ${i.github_url}: ${lines[Number(m[3]) - 1]}`);
+    }
+    return wrong;
+  }
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "ygg-links-"));
+    work = join(root, "work");
+    await mkdir(join(work, "src/main/java/p"), { recursive: true });
+    await git(root, "init", "-q", "-b", "main", work);
+    await git(work, "remote", "add", "origin", "https://github.com/acme/demo.git");
+    await writeFile(join(work, "src/main/java/p/Caller.java"), "package p;\n\nclass Caller {\n    int call() { return new Svc().target(); }\n}\n");
+    await commit(svc(0));
+    await h.start();
+    await index("run", "done");
+  }, 60_000);
+
+  afterAll(async () => {
+    await h.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("while a re-index is paused after Phase 1, every link opens the symbol at its commit", async () => {
+    const c2 = await commit(svc(5));
+    await index("pause", "paused");
+    try {
+      const items = await linkedItems();
+      expect(await wrongLinks(items, work)).toEqual([]);
+      // The changed file's links already name the new commit, and an unchanged file's too.
+      expect(items.find((i) => i.name === "target")?.commit).toBe(c2);
+      expect(items.find((i) => i.name === "call")?.commit).toBe(c2);
+    } finally {
+      const from = h.stdout.length;
+      h.child!.stdin.write("resume\n");
+      h.child!.stdin.flush();
+      await until(() => h.stdout.slice(from).includes("done"), 30_000, "resumed run done");
+    }
+  }, 60_000);
+
+  test("a run that fails after Phase 1 leaves no link with another commit's lines", async () => {
+    await commit(svc(9));
+    await index("fail", "failed: injected failure");
+    const items = await linkedItems();
+    expect(items.length).toBeGreaterThan(0);
+    expect(await wrongLinks(items, work)).toEqual([]);
+  }, 60_000);
+
+  test("after a restart with the source tree gone, search results keep correct links", async () => {
+    await index("run", "done");
+    const head = await git(work, "rev-parse", "HEAD");
+    const kept = join(root, "kept");
+    await rename(work, kept);
+    // A new process: nothing cached from the tree that was there.
+    await h.kill();
+    await h.spawn();
+    try {
+      const results = JSON.parse(await h.tool("search", { query: "target" }));
+      const target = results.find((r: any) => r.name === "target");
+      expect(target.github_url).toBe(`https://github.com/acme/demo/blob/${head}/${SVC}#L${target.start_line}-L${target.end_line}`);
+      expect(await wrongLinks([target], kept)).toEqual([]);
+    } finally {
+      await rename(kept, work);
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!RUN)("a sync repo whose first clone failed on a fresh database", () => {
+  let root: string;
+  const h = serverHarness("tests/helpers/sync-server.ts", () => ({
+    FIXTURE_REMOTE: join(root, "no-such-remote.git"),
+    FIXTURE_CLONE_DIR: join(root, "clones"),
+    FIXTURE_INTERVAL_MS: "600000",
+  }));
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "ygg-links-sync-"));
+    await h.start();
+    await until(async () => (await (await fetch(`${h.base}/health`)).json()).repos?.fixture?.state === "failed", 30_000, "sync failed");
+  }, 60_000);
+
+  afterAll(async () => {
+    await h.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("read_source and search_pattern name the missing tree and the sync's reason", async () => {
+    const missing = /^Source tree of fixture is missing on this server \(sync failed: .*no-such-remote\.git.*\)$/;
+    expect(await h.tool("read_source", { repo: "fixture", path: "A.java" })).toMatch(missing);
+    expect(await h.tool("search_pattern", { repo: "fixture", pattern: "class" })).toMatch(missing);
+    expect(await h.tool("search_pattern", { pattern: "class" })).toMatch(missing);
+  });
+});

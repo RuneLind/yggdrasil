@@ -152,7 +152,7 @@ src/
 ├── sync/
 │   ├── repo-sync.ts         — YGGDRASIL_REPOS sync: clone/fetch default branch, advisory lock, loop, settle state for /api/ready
 │   └── from-env.ts          — builds the sync from YGGDRASIL_REPOS / YGGDRASIL_CLONE_DIR / YGGDRASIL_SYNC_INTERVAL_SECONDS
-├── github-links.ts          — github.com blob links (`commit`, `github_url`) from a repo's origin remote; also on search/symbol_context results
+├── github-links.ts          — github.com blob links (`commit`, `github_url`) from a repo's origin remote; search/symbol_context links use `ci_files.link_commit` + `ci_repos.github_repo`
 ├── db/
 │   ├── connection.ts        — postgres pool (built from DATABASE_URL at module load)
 │   ├── postgres-connection.ts — NAIS URL → postgres.js TLS options; DATABASE_URL || DB_URL

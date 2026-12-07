@@ -6,8 +6,12 @@ import { storeImports, resolveImports, deleteImportEdges } from "./import-resolv
 import { storeCallGraph, rebuildEdges } from "./edge-resolver.ts";
 import { embedSymbols } from "./embedder.ts";
 import { warmupEmbeddings } from "../embeddings.ts";
-import { getRepo, upsertRepo, updateRepoCommit, updateRepoExtractorVersion } from "../db/repos.ts";
-import { ensureFile, markFileIndexed, deleteFileData, deleteStaleFiles, setFilePackages } from "../db/files.ts";
+import { getRepo, upsertRepo, updateRepoCommit, updateRepoExtractorVersion, updateRepoGithub } from "../db/repos.ts";
+import {
+  ensureFile, markFileIndexed, deleteFileData, deleteStaleFiles, setFilePackages,
+  clearFileLink, setFileLink, setUnchangedFileLinks,
+} from "../db/files.ts";
+import { githubBaseFor } from "../github-links.ts";
 import { insertSymbolsBatch, updateSymbolParents, getRepoSymbolCount } from "../db/symbols.ts";
 import { sql } from "../db/connection.ts";
 import type { RepoConfig } from "../config.ts";
@@ -63,6 +67,8 @@ export interface IndexOptions {
   full?: boolean;
   /** Skip embedding generation (e.g. for fast iteration during development). */
   skipEmbeddings?: boolean;
+  /** Test seam: awaited after Phase 1 has written every changed file's symbols. */
+  afterExtract?: () => Promise<void>;
 }
 
 /** Index a repository — full or incremental based on content hashes. */
@@ -93,6 +99,10 @@ export async function indexRepo(
   }
 
   const repo = await upsertRepo(config.name, config.path);
+  await updateRepoGithub(repo.id, await githubBaseFor(config.path));
+  // The commit a file's link names: HEAD, but only for a clean tree, whose files
+  // hold HEAD's content. A dirty tree's changed files get no link.
+  const linkCommit = await cleanHeadCommit(config.path);
 
   const versionStale = isExtractorVersionStale(repo.extractor_version);
 
@@ -143,6 +153,7 @@ export async function indexRepo(
   // re-processes them instead of skipping them as symbol-less (see ensureFile).
   const pendingHashMarks: { fileId: string; language: string; contentHash: string }[] = [];
   const packages: { fileId: string; packageName: string | null }[] = [];
+  const unchangedFileIds: string[] = [];
 
   for (const file of files) {
     const { id: fileId, changed } = await ensureFile(
@@ -152,10 +163,14 @@ export async function indexRepo(
       file.contentHash,
     );
 
-    if (!changed) continue;
+    if (!changed) {
+      unchangedFileIds.push(fileId);
+      continue;
+    }
     changedFiles++;
     pendingHashMarks.push({ fileId, language: file.language, contentHash: file.contentHash });
 
+    await clearFileLink(fileId);
     await deleteFileData(fileId);
 
     const language = langMap.get(file.language)!;
@@ -192,10 +207,14 @@ export async function indexRepo(
       // Store call sites + inheritance refs; Phase 2 resolves them repo-wide.
       const callGraph = extractCallGraph(source, tree, file.language, extraction);
       await storeCallGraph(fileId, extraction.symbols, callGraph, symbolDbIds);
+      if (linkCommit) await setFileLink(fileId, linkCommit);
     } finally {
       tree.delete();
     }
   }
+  if (linkCommit) await setUnchangedFileLinks(unchangedFileIds, linkCommit);
+
+  await options.afterExtract?.();
 
   // ── Phase 2: Resolve edges (imports, calls, inheritance) ──
   let totalEdges = 0;
@@ -277,6 +296,24 @@ export async function indexRepo(
     newEmbeddingFailures,
     durationMs,
   };
+}
+
+/** HEAD when `git status` in `repoPath` lists nothing (untracked files included), else null. */
+async function cleanHeadCommit(repoPath: string): Promise<string | null> {
+  const head = await getHeadCommit(repoPath);
+  if (!head) return null;
+  try {
+    const proc = Bun.spawn(["git", "status", "--porcelain", "--untracked-files=all", "--", "."], {
+      cwd: repoPath,
+      stdout: "pipe",
+      stderr: "ignore",
+      stdin: "ignore",
+    });
+    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return code === 0 && out.trim() === "" ? head : null;
+  } catch {
+    return null;
+  }
 }
 
 async function getHeadCommit(repoPath: string): Promise<string | null> {

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
@@ -167,31 +167,42 @@ export interface Linkable {
   file_path: string;
   start_line?: number;
   end_line?: number;
+  /** The symbol's id: `id` on a symbol row, `symbol_id` on an edge neighbour. */
+  id?: string;
+  symbol_id?: string;
 }
 
 /**
- * Add `commit` (ci_repos.last_commit, the commit the index was built from) and
- * `github_url` to each item whose repo has a github.com https remote. Items of
- * other repos, or without lines, come back unchanged.
+ * Add `commit` and `github_url` to each item whose file has a link commit
+ * (ci_files.link_commit, the commit its symbols were extracted from) in a repo
+ * indexed from a github.com https remote. One query reads the symbol, its file's
+ * commit and the repo's github.com name together: a symbol the indexer has since
+ * replaced is gone, a file being re-extracted has no commit, so a link never pairs
+ * lines with another commit's content. Other items come back unchanged.
  */
 export async function attachLinks<T extends Linkable>(items: T[]): Promise<(T & { commit?: string; github_url?: string })[]> {
-  const names = [...new Set(items.map((i) => i.repo_name))];
-  if (names.length === 0) return items;
-  const rows = await sql<{ name: string; path: string; last_commit: string | null }[]>`
-    SELECT name, path, last_commit FROM ci_repos WHERE name IN ${sql(names)}
+  const ids = [...new Set(items.map((i) => i.symbol_id ?? i.id).filter((id): id is string => !!id))];
+  if (ids.length === 0) return items;
+  const rows = await sql<
+    { id: string; start_line: number; end_line: number; link_commit: string | null; github_repo: string | null; github_prefix: string | null }[]
+  >`
+    SELECT s.id, s.start_line, s.end_line, f.link_commit, r.github_repo, r.github_prefix
+    FROM ci_symbols s
+    JOIN ci_files f ON f.id = s.file_id
+    JOIN ci_repos r ON r.id = f.repo_id
+    WHERE s.id IN ${sql(ids)}
   `;
-  const bases = new Map(
-    await Promise.all(
-      rows.map(async (r) => [r.name, r.last_commit ? { commit: r.last_commit, base: await githubBaseFor(r.path) } : null] as const),
-    ),
-  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
   return items.map((item) => {
-    const b = bases.get(item.repo_name);
-    if (!b?.base || item.start_line == null || item.end_line == null) return item;
+    const row = byId.get(item.symbol_id ?? item.id ?? "");
+    if (!row?.link_commit || !row.github_repo || row.github_prefix === null) return item;
+    if (item.start_line !== row.start_line || item.end_line !== row.end_line) return item;
+    const [owner, repo] = row.github_repo.split("/");
+    const base = { owner, repo, prefix: row.github_prefix };
     return {
       ...item,
-      commit: b.commit,
-      github_url: githubBlobUrl(b.base, b.commit, item.file_path, item.start_line, item.end_line),
+      commit: row.link_commit,
+      github_url: githubBlobUrl(base, row.link_commit, item.file_path, row.start_line, row.end_line),
     };
   });
 }
@@ -200,6 +211,21 @@ export async function attachLinks<T extends Linkable>(items: T[]): Promise<(T & 
 function treeMissing(repoName: string): string {
   const reason = activeSync?.sync.status()[repoName]?.reason;
   return `Source tree of ${repoName} is missing on this server${reason ? ` (sync failed: ${reason})` : ""}`;
+}
+
+/** A repo the sync lists whose clone is not on disk. */
+function syncTreeMissing(repoName: string): boolean {
+  return !!activeSync && repoName in activeSync.sync.status() && !existsSync(join(activeSync.sync.cloneDir, repoName));
+}
+
+/** What a tool says for a repo with no index row: a sync repo whose clone failed says so. */
+function repoNotFound(repoName: string): string {
+  if (syncTreeMissing(repoName)) return treeMissing(repoName);
+  const reason = activeSync?.sync.status()[repoName]?.reason;
+  if (activeSync && repoName in activeSync.sync.status()) {
+    return `Repository ${repoName} is not indexed yet on this server${reason ? ` (sync failed: ${reason})` : ""}`;
+  }
+  return `Repository not found: ${repoName}`;
 }
 
 function jsonResponse(data: unknown) {
@@ -384,7 +410,7 @@ server.tool(
     const [repoRow] = await sql<{ path: string }[]>`
       SELECT path FROM ci_repos WHERE name = ${repoName}
     `;
-    if (!repoRow) return textResponse(`Repository not found: ${repoName}`);
+    if (!repoRow) return textResponse(repoNotFound(repoName));
     if (!existsSync(repoRow.path)) return textResponse(treeMissing(repoName));
 
     const resolved = await realSourcePath(repoRow.path, filePath);
@@ -460,14 +486,21 @@ server.tool(
     let repos: { name: string; path: string }[];
     if (repo) {
       const r = await getRepo(repo);
-      if (!r) return textResponse(`Repository not found: ${repo}` + maybeAppendTracePointer(tracer));
+      if (!r) return textResponse(repoNotFound(repo) + maybeAppendTracePointer(tracer));
       if (!existsSync(r.path)) return textResponse(treeMissing(repo) + maybeAppendTracePointer(tracer));
       repos = [r];
     } else {
       repos = await listRepos();
     }
     // A repo whose tree is missing (clone failed) is left out and named, not handed to rg.
-    const missingTrees = repos.filter((r) => !existsSync(r.path)).map((r) => treeMissing(r.name));
+    // So is a sync repo with no index row yet whose first clone failed.
+    const unindexedSync = repo || !activeSync
+      ? []
+      : Object.keys(activeSync.sync.status()).filter((n) => !repos.some((r) => r.name === n) && syncTreeMissing(n));
+    const missingTrees = [
+      ...repos.filter((r) => !existsSync(r.path)).map((r) => r.name),
+      ...unindexedSync,
+    ].map(treeMissing);
     repos = repos.filter((r) => existsSync(r.path));
     const missingNote = missingTrees.length > 0 ? `\n${missingTrees.join("\n")}` : "";
     if (repos.length === 0) {
