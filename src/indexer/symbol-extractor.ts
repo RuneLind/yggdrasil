@@ -405,9 +405,9 @@ const LOCAL_SCOPES: ReadonlySet<string> = new Set([
   // Java
   "method_declaration", "constructor_declaration", "lambda_expression", "object_creation_expression",
   "static_initializer", "block",
-  // TypeScript (and function_declaration above)
+  // TypeScript (and function_declaration above); `object` is an object literal
   "arrow_function", "function_expression", "generator_function", "generator_function_declaration",
-  "method_definition", "class_static_block",
+  "method_definition", "class_static_block", "object",
 ]);
 
 /**
@@ -748,6 +748,9 @@ function extractVisibility(node: SyntaxNode, lang: SupportedLanguage, source: st
 }
 
 function checkStatic(node: SyntaxNode): boolean {
+  if (node.type === "method_definition" || node.type === "public_field_definition") {
+    return node.children.some((c) => c?.type === "static");
+  }
   const modifiers = findNamedChild(node, "modifiers");
   if (modifiers) return (modifiers.text ?? "").includes("static");
   // Fallback: check the first line of the declaration text

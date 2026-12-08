@@ -121,6 +121,31 @@ describe("TypeScript symbols", () => {
       .toEqual(["method src/a/abs.m"]);
   });
 
+  test("an object literal's method is local, in a class field initializer and at module level", async () => {
+    expect(await qualified("tsx", "src/p1.tsx", [
+      "class B { handlers = { onClick() {} }; go() {} }",
+      "export const api = { get() {} };",
+    ].join("\n"), true)).toEqual([
+      "class src/p1.B",
+      "method src/p1.B.onClick local",
+      "method src/p1.B.go",
+      "method src/p1.get local",
+    ]);
+  });
+
+  test("a TypeScript method or field is static by its `static` keyword, not by the word on its first line", async () => {
+    await initParser();
+    const language = await loadLanguage("tsx");
+    const source = 'class S {\n  isStatic() { return "static"; } static st() {} static sf = () => 1; inst = () => 2;\n}\n';
+    const tree = parseSource(source, language)!;
+    try {
+      const { symbols } = extractSymbols(source, tree, "tsx", language, "src/s.tsx");
+      expect(symbols.map((s) => `${s.name} ${s.isStatic}`)).toEqual(["S false", "isStatic false", "st true", "sf true", "inst false"]);
+    } finally {
+      tree.delete();
+    }
+  });
+
   test("a const function's signature is its statement", async () => {
     await initParser();
     const language = await loadLanguage("typescript");

@@ -112,6 +112,36 @@ const FILES: Record<string, string> = {
     "  save() { return 3; }",
     "}",
   ].join("\n"),
+  "src/fix/this2.tsx": [
+    "export class B {",
+    "  handlers = { onClick() { return 1; } };",
+    "  go() { this.onClick(); }",
+    "}",
+    "export class A {",
+    "  save() { return 1; }",
+    "  run() { const X = class { m() { this.save(); } }; return X; }",
+    "  run2() { abstract class C { m() { this.save(); } } return C; }",
+    "  run3() { class L { x = this.save(); static { this.save(); } } return L; }",
+    "  run4() { function* g() { this.save(); } const k = function* () { this.save(); }; return [g, k]; }",
+    "  ok() { this.save(); }",
+    "}",
+    "export class S {",
+    "  inst() { return 1; }",
+    "  static st() { return this.inst(); }",
+    "  static sm() { return 2; }",
+    "  go() { return this.sm(); }",
+    "  static ss() { return this.sm(); }",
+    "  static sf = () => this.sm();",
+    "  create() { return 1; }",
+    "  static create() { return 2; }",
+    "  make() { return this.create(); }",
+    "  static smake() { return this.create(); }",
+    "}",
+    "export function outer() {",
+    "  class L { save() { return 1; } h = () => this.save(); }",
+    "  return L;",
+    "}",
+  ].join("\n"),
   "src/fix/tags.tsx": [
     'import * as Nav from "./nav";',
     'import { Alert } from "./nav";',
@@ -190,6 +220,27 @@ describe.skipIf(!RUN)("TypeScript calls (integration)", () => {
       "src/fix/a.A.run local @6 -> 10",
     ]);
     expect(await repo.edgesTo("src/fix/a.B.save", "calls")).toEqual([]);
+  });
+
+  test("an object literal's method in a class field is not a this.m() target", async () => {
+    expect(await callsFrom("src/fix/this2.B.go")).toEqual([]);
+  });
+
+  test("this.save() from a class expression, abstract class, local class initializer or generator is not the owner's save", async () => {
+    const edges = await repo.edgesTo("src/fix/this2.A.save", "calls");
+    expect(edges.map((e) => `${e.source} ${e.resolution} @${e.line}`)).toEqual(["src/fix/this2.A.ok local @11"]);
+  });
+
+  test("this.m() in a static member reaches static members only, in an instance member instance members only", async () => {
+    const edges = async (target: string) =>
+      (await repo.edgesTo(target, "calls")).map((e) => `${e.source} @${e.line} -> ${e.targetLine}`).sort();
+    expect(await edges("src/fix/this2.S.inst")).toEqual([]);
+    expect(await edges("src/fix/this2.S.sm")).toEqual(["src/fix/this2.S.sf @19 -> 16", "src/fix/this2.S.ss @18 -> 16"]);
+    expect(await edges("src/fix/this2.S.create")).toEqual(["src/fix/this2.S.make @22 -> 20", "src/fix/this2.S.smake @23 -> 21"]);
+  });
+
+  test("an arrow field of a class declared in a function reaches its own class's method", async () => {
+    expect(await callsFrom("src/fix/this2.L.h")).toEqual(["src/fix/this2.L.save local @26"]);
   });
 
   test("an import and a namespace step to one target on one line keep the strongest tag", async () => {

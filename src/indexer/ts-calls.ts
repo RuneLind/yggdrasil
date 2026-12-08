@@ -10,7 +10,7 @@ import { classifyReceiver, type ExtractedCall } from "./scope-walk.ts";
  * intrinsic JSX element (`<div>`) is not. `receiverDeclared`: the chain's first identifier
  * is a parameter or local declaration of an enclosing function or block, so it is not the
  * module binding of that name (Phase 2 leaves such a site unresolved); for a `this` head,
- * `this` is not the class instance (see thisBinding).
+ * `this` is not the class of the member that owns the site (see thisBinding).
  */
 export function extractTsCalls(root: SyntaxNode, source: string, calls: ExtractedCall[]): void {
   const scopes: Set<string>[] = [];
@@ -94,18 +94,20 @@ function calleePath(node: SyntaxNode, source: string): string[] | null {
 }
 
 /**
- * Whether `node` rebinds `this`, and to the class instance (or the class, for `static`)
- * or not: a class body's method, accessor, constructor, field initializer or static block
- * binds it to the class; any other non-arrow function, an object literal's method
- * included, binds it to something else. Null for a node that does not rebind it (arrows
- * inherit it).
+ * Whether `node` rebinds `this`, and whether to the class whose stored member owns the
+ * calls inside it: a method or arrow field of a class declaration's body (a symbol, parent
+ * that class; the site's owner when `this` binds there). Any other non-arrow function, an
+ * object literal's method, a member of a class expression or abstract class (not stored),
+ * a plain field initializer or a static block (no member of the class owns their calls)
+ * binds it to something else. Null for a node that does not rebind it (arrows inherit it).
  */
 function thisBinding(node: SyntaxNode): boolean | null {
   switch (node.type) {
     case "method_definition":
+      return inClassDeclaration(node);
     case "public_field_definition":
+      return inClassDeclaration(node) && node.childForFieldName("value")?.type === "arrow_function";
     case "class_static_block":
-      return node.parent?.type === "class_body";
     case "function_declaration":
     case "function_expression":
     case "generator_function":
@@ -113,6 +115,10 @@ function thisBinding(node: SyntaxNode): boolean | null {
       return false;
   }
   return null;
+}
+
+function inClassDeclaration(member: SyntaxNode): boolean {
+  return member.parent?.type === "class_body" && member.parent.parent?.type === "class_declaration";
 }
 
 const FUNCTION_NODES: ReadonlySet<string> = new Set([

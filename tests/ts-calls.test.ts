@@ -93,7 +93,7 @@ describe("extractTsCalls: fix round 1", () => {
     ].join("\n"))).toEqual(["|none|foo|declared@3", "|none|bar|@4", "|none|foo|@7"]);
   });
 
-  test("`this` is the class only in its methods, accessors, fields, static blocks and arrows inside them", async () => {
+  test("`this` is the owner's class only in its methods, accessors, arrow fields and arrows inside them", async () => {
     expect(await callsOf([
       "class A {",
       "  go() { this.a(); const f = () => this.b(); }",
@@ -106,11 +106,49 @@ describe("extractTsCalls: fix round 1", () => {
       "function free() { this.j(); }",
       "this.k();",
     ].join("\n"))).toEqual([
-      "this|this|a|@2", "this|this|b|@2", "this|this|c|@3", "this|this|d|@4", "this|this|e|@5",
+      "this|this|a|@2", "this|this|b|@2", "this|this|c|@3", "this|this|d|@4", "this|this|e|declared@5",
       "this|this|f|declared@6",
       "this|this|g|declared@7", "this|this|h|declared@7", "this|this|i|declared@7",
       "this|this|j|declared@9", "this|this|k|@10",
     ]);
+  });
+});
+
+describe("extractTsCalls: fix round 2", () => {
+  test("`this` in a class expression or an abstract class nested in a method is not the owner's class", async () => {
+    expect(await callsOf([
+      "class A {",
+      "  save() {}",
+      "  run() { const X = class { m() { this.save(); } }; }",
+      "  run2() { abstract class C { m() { this.save(); } } }",
+      "  ok() { this.save(); }",
+      "}",
+    ].join("\n"))).toEqual(["this|this|save|declared@3", "this|this|save|declared@4", "this|this|save|@5"]);
+  });
+
+  test("a stored arrow field's `this` is its class; a plain field initializer's and a static block's are not the owner's", async () => {
+    // L sits in a non-arrow function, so each answer comes from L's member, not from outside.
+    expect(await callsOf([
+      "function outer() {",
+      "  class L {",
+      "    save() {}",
+      "    h = () => this.save();",
+      "    x = this.save();",
+      "    static { this.save(); }",
+      "  }",
+      "}",
+    ].join("\n"))).toEqual(["this|this|save|@4", "this|this|save|declared@5", "this|this|save|declared@6"]);
+  });
+
+  test("a generator function, declared or expression, rebinds `this`", async () => {
+    expect(await callsOf([
+      "class A {",
+      "  run() {",
+      "    function* g() { this.save(); }",
+      "    const k = function* () { this.save(); };",
+      "  }",
+      "}",
+    ].join("\n"))).toEqual(["this|this|save|declared@3", "this|this|save|declared@4"]);
   });
 });
 
@@ -130,12 +168,12 @@ describe("extractTsStaticProperties", () => {
 
 const site = (over: Partial<TsCallSite>): TsCallSite => ({
   id: crypto.randomUUID(), fileId: "app", sourceId: "caller", callerParentId: null,
-  receiver: null, receiverKind: "none", method: "f", declared: false, line: 1, ...over,
+  callerStatic: false, receiver: null, receiverKind: "none", method: "f", declared: false, line: 1, ...over,
 });
 
 const sym = (
   id: string, fileId: string, name: string, kind = "function", parentId: string | null = null, isLocal = false, line = 1,
-) => ({ id, fileId, name, kind, parentId, isLocal, line });
+) => ({ id, fileId, name, kind, parentId, isLocal, isStatic: false, line });
 
 describe("resolveTsCalls", () => {
   const base: Omit<TsCallInput, "sites"> = {
@@ -198,6 +236,32 @@ describe("resolveTsCalls", () => {
     });
     expect(out.unresolved["this-member"]).toBe(1);
     expect(out.edges.map((e) => `${e.targetId} ${e.resolution}`)).toEqual(["m local"]);
+  });
+
+  test("this.m() in a static member reaches only static members; in an instance member only instance members", () => {
+    const out = resolveTsCalls({
+      ...base,
+      symbols: [
+        ...base.symbols,
+        sym("S", "app", "S", "class"),
+        { ...sym("inst", "app", "inst", "method", "S", false, 2), isStatic: false },
+        { ...sym("st", "app", "st", "method", "S", false, 3), isStatic: true },
+        { ...sym("sm", "app", "sm", "method", "S", false, 4), isStatic: true },
+        { ...sym("go", "app", "go", "method", "S", false, 5), isStatic: false },
+        { ...sym("create", "app", "create", "method", "S", false, 6), isStatic: true },
+        { ...sym("createI", "app", "create", "method", "S", false, 7), isStatic: false },
+      ],
+      sites: [
+        site({ sourceId: "st", callerParentId: "S", callerStatic: true, receiver: "this", receiverKind: "this", method: "inst", line: 3 }),
+        site({ sourceId: "go", callerParentId: "S", callerStatic: false, receiver: "this", receiverKind: "this", method: "sm", line: 5 }),
+        site({ sourceId: "st", callerParentId: "S", callerStatic: true, receiver: "this", receiverKind: "this", method: "sm", line: 3 }),
+        site({ sourceId: "go", callerParentId: "S", callerStatic: false, receiver: "this", receiverKind: "this", method: "inst", line: 5 }),
+        site({ sourceId: "go", callerParentId: "S", callerStatic: false, receiver: "this", receiverKind: "this", method: "create", line: 5 }),
+        site({ sourceId: "st", callerParentId: "S", callerStatic: true, receiver: "this", receiverKind: "this", method: "create", line: 3 }),
+      ],
+    });
+    expect(out.edges.map((e) => `${e.sourceId}->${e.targetId}`).sort()).toEqual(["go->createI", "go->inst", "st->create", "st->sm"]);
+    expect(out.unresolved["this-member"]).toBe(2);
   });
 
   test("two sites on one line reaching one target keep the strongest tag, static over local over chain, in any order", () => {

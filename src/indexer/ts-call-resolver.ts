@@ -5,8 +5,9 @@ import type postgres from "postgres";
  * inference, no class hierarchy. A site's callee is a member chain `head.s1.….method`.
  *
  * - `this.m()`: the method or arrow field `m` declared directly in the caller's class
- *   (resolution `local`), when `this` there is the class (not inside an object literal's
- *   method or a non-arrow function).
+ *   (resolution `local`), static when the caller is static and an instance member when
+ *   it is not; only when the extractor found `this` there to be that class's (see
+ *   thisBinding in ts-calls.ts).
  * - The head: the file's import binding of that name (`static`), else a top-level
  *   function or class of the same file (`local`). A head the enclosing code declares
  *   (a parameter or local) is not the module binding and stays unresolved.
@@ -24,6 +25,8 @@ export interface TsCallSite {
   sourceId: string;
   /** The caller's parent symbol (its class for a method), null at top level. */
   callerParentId: string | null;
+  /** The caller is a static member. */
+  callerStatic: boolean;
   receiver: string | null;
   receiverKind: string;
   method: string;
@@ -37,7 +40,7 @@ export interface TsCallInput {
   bindings: { fileId: string; role: "import" | "export"; name: string; symbolId: string | null; targetFileId: string | null }[];
   /** Import bindings as written: a name with an import row but no binding is an unresolved import. */
   imports: { fileId: string; local: string; specifier: string }[];
-  symbols: { id: string; fileId: string; name: string; kind: string; parentId: string | null; isLocal: boolean; line: number }[];
+  symbols: { id: string; fileId: string; name: string; kind: string; parentId: string | null; isLocal: boolean; isStatic: boolean; line: number }[];
   statics: { fileId: string; object: string; property: string; value: string }[];
 }
 
@@ -82,7 +85,7 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
     }
     // Only the class's own members: not a method of an object literal inside one.
     if (s.parentId !== null && !s.isLocal && s.kind === "method") {
-      const k = key(s.parentId, s.name);
+      const k = key(s.parentId, String(s.isStatic), s.name);
       if (!members.has(k)) members.set(k, s);
     }
   }
@@ -106,7 +109,7 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
     const chain = site.receiver === null ? [site.method] : [...site.receiver.split("."), site.method];
     if (chain[0] === "this") {
       if (chain.length !== 2 || site.callerParentId === null || site.declared) return "this-member";
-      const m = members.get(key(site.callerParentId, chain[1]));
+      const m = members.get(key(site.callerParentId, String(site.callerStatic), chain[1]));
       return m ? { targetId: m.id, resolution: "local" } : "this-member";
     }
     if (site.declared) return "local-binding";
@@ -175,7 +178,7 @@ export const TS_LANGUAGES = ["typescript", "tsx"];
  */
 export async function insertTsCallEdges(tx: Tx, repoId: string): Promise<TsCallOutput & { sites: number }> {
   const sites = await tx<TsCallSite[]>`
-    SELECT cs.id, cs.file_id AS "fileId", cs.source_symbol_id AS "sourceId", src.parent_id AS "callerParentId",
+    SELECT cs.id, cs.file_id AS "fileId", cs.source_symbol_id AS "sourceId", src.parent_id AS "callerParentId", COALESCE(src.is_static, false) AS "callerStatic",
       cs.receiver, cs.receiver_kind AS "receiverKind", cs.method_name AS method, cs.receiver_declared AS declared, cs.line
     FROM ci_call_sites cs
     JOIN ci_files f ON f.id = cs.file_id
@@ -194,7 +197,7 @@ export async function insertTsCallEdges(tx: Tx, repoId: string): Promise<TsCallO
     FROM ci_ts_imports i JOIN ci_files f ON f.id = i.file_id
     WHERE f.repo_id = ${repoId} ORDER BY i.file_id, i.line, i.id`;
   const symbols = await tx<TsCallInput["symbols"]>`
-    SELECT s.id, s.file_id AS "fileId", s.name, s.kind, s.parent_id AS "parentId", s.is_local AS "isLocal", s.start_line AS line
+    SELECT s.id, s.file_id AS "fileId", s.name, s.kind, s.parent_id AS "parentId", s.is_local AS "isLocal", COALESCE(s.is_static, false) AS "isStatic", s.start_line AS line
     FROM ci_symbols s JOIN ci_files f ON f.id = s.file_id
     WHERE f.repo_id = ${repoId} AND f.language IN ${tx(TS_LANGUAGES)}`;
   const statics = await tx<TsCallInput["statics"]>`
