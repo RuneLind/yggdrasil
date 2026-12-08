@@ -7,6 +7,9 @@ export const EXTENSION_MAP: Record<string, SupportedLanguage> = {
   ".kt": "kotlin",
   ".ts": "typescript",
   ".tsx": "tsx",
+  // JavaScript and JSX parse under the tsx grammar (a superset for this purpose).
+  ".js": "tsx",
+  ".jsx": "tsx",
 };
 
 const WASM_PATHS: Record<SupportedLanguage, string> = {

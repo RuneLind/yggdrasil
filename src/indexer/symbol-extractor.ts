@@ -19,7 +19,23 @@ const TS_QUERY = `
     (method_definition name: (property_identifier) @name) @method
     (type_alias_declaration name: (type_identifier) @name) @type_alias
     (enum_declaration name: (identifier) @name) @enum
+    (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression)]) @const_function
+    (public_field_definition
+      name: [(property_identifier) (private_property_identifier)] @name
+      value: [(arrow_function) (function_expression)]) @field_method
 `;
+
+/**
+ * A TypeScript file's module name, its `package_name`: the path from the repo root with
+ * the extension stripped and every other `.` replaced by `_`, so a qualified name
+ * `module.name` splits on `.` like a Java one (`src/x/foo.test.ts` → `src/x/foo_test`).
+ */
+export function tsModuleName(relativePath: string): string {
+  const slash = relativePath.lastIndexOf("/");
+  const dot = relativePath.lastIndexOf(".");
+  const stem = dot > slash + 1 ? relativePath.slice(0, dot) : relativePath;
+  return stem.replaceAll(".", "_");
+}
 
 const QUERIES: Record<SupportedLanguage, string> = {
   java: `
@@ -107,17 +123,23 @@ export interface ExtractionResult {
   imports: ExtractedImport[];
 }
 
-/** Extract symbols and imports from a parsed tree. */
+/**
+ * Extract symbols and imports from a parsed tree. `relativePath` (from the repo root)
+ * names a TypeScript file's module (see tsModuleName); without it a TypeScript file has
+ * no package.
+ */
 export function extractSymbols(
   source: string,
   tree: ReturnType<import("web-tree-sitter").Parser["parse"]>,
   lang: SupportedLanguage,
   language: Language,
+  relativePath?: string,
 ): ExtractionResult {
   const query = getQuery(lang, language);
   const matches = query.matches(tree.rootNode);
 
-  let packageName: string | null = null;
+  let packageName: string | null =
+    (lang === "typescript" || lang === "tsx") && relativePath !== undefined ? tsModuleName(relativePath) : null;
   const symbols: ExtractedSymbol[] = [];
   const nodes: SyntaxNode[] = [];
   const imports: ExtractedImport[] = [];
@@ -129,10 +151,19 @@ export function extractSymbols(
       captures.set(c.name, c.node);
     }
 
-    const patternNode = captures.get("class") ?? captures.get("interface") ?? captures.get("enum") ??
+    let patternNode = captures.get("class") ?? captures.get("interface") ?? captures.get("enum") ??
       captures.get("method") ?? captures.get("function") ?? captures.get("constructor") ??
       captures.get("object") ?? captures.get("field") ?? captures.get("property") ??
-      captures.get("type_alias");
+      captures.get("type_alias") ?? captures.get("field_method");
+    const constFunction = captures.get("const_function");
+    if (constFunction) {
+      const decl = topLevelDeclaration(constFunction);
+      if (!decl) continue;
+      // The whole `const x = …` statement when it declares only x, for its signature.
+      patternNode = decl.namedChildren.filter((c) => c?.type === "variable_declarator").length === 1 ? decl : constFunction;
+    }
+    const fieldMethod = captures.get("field_method");
+    if (fieldMethod && !inStoredClassDeclaration(fieldMethod)) continue;
     const nameNode = captures.get("name");
 
     // Package declarations
@@ -221,6 +252,18 @@ export function extractSymbols(
   return { packageName, symbols, imports };
 }
 
+/**
+ * The `const`/`let`/`var` statement holding `declarator` when it sits at module top
+ * level (directly or under `export`); null for one nested in a function or block, whose
+ * calls belong to the enclosing function.
+ */
+function topLevelDeclaration(declarator: SyntaxNode): SyntaxNode | null {
+  const decl = declarator.parent;
+  if (decl?.type !== "lexical_declaration" && decl?.type !== "variable_declaration") return null;
+  const up = decl.parent?.type === "export_statement" ? decl.parent.parent : decl.parent;
+  return up?.type === "program" ? decl : null;
+}
+
 /** Nodes between a declaration and its container that make the declaration local. */
 const LOCAL_SCOPES: ReadonlySet<string> = new Set([
   // Kotlin
@@ -229,7 +272,20 @@ const LOCAL_SCOPES: ReadonlySet<string> = new Set([
   // Java
   "method_declaration", "constructor_declaration", "lambda_expression", "object_creation_expression",
   "static_initializer", "block",
+  // TypeScript (and function_declaration above)
+  "arrow_function", "function_expression", "generator_function", "generator_function_declaration",
+  "method_definition", "class_static_block",
 ]);
+
+/**
+ * A TypeScript class field's class is a `class_declaration` (stored as a symbol, local or
+ * not), so the field is stored as that class's method; a field of a class expression, an
+ * anonymous `export default class` or an `abstract class` would have no parent and is not stored.
+ */
+function inStoredClassDeclaration(field: SyntaxNode): boolean {
+  const cls = field.parent?.type === "class_body" ? field.parent.parent : null;
+  return cls?.type === "class_declaration";
+}
 
 /**
  * Whether anything between `node` and its parent container's node (or the root) makes the
@@ -504,6 +560,7 @@ const CAPTURE_TO_KIND: Record<string, SymbolKind> = {
   class: "class", interface: "interface", enum: "enum",
   method: "method", function: "function", constructor: "constructor",
   object: "object", field: "field", property: "property", type_alias: "type",
+  const_function: "function", field_method: "method",
 };
 
 function getSymbolKind(match: ReturnType<Query["matches"]>[0]): SymbolKind {

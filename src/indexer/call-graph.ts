@@ -76,6 +76,11 @@ const CALL_GRAPH_ADAPTERS: Partial<Record<SupportedLanguage, CallGraphAdapter>> 
 
 const warnedMissingExtractor = new Set<SupportedLanguage>();
 
+/** Forget which languages were warned about; for tests that run after other files indexed TypeScript. */
+export function resetMissingExtractorWarnings(): void {
+  warnedMissingExtractor.clear();
+}
+
 export function extractCallGraph(
   source: string,
   tree: ReturnType<import("web-tree-sitter").Parser["parse"]>,

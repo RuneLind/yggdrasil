@@ -21,7 +21,7 @@ import type { RepoConfig } from "../config.ts";
  * differing ci_repos.extractor_version re-extracts every file (content hashes alone don't).
  * A differing older stored version re-extracts; a newer one makes indexRepo refuse (ExtractorVersionAheadError).
  */
-export const EXTRACTOR_VERSION = 9;
+export const EXTRACTOR_VERSION = 10;
 
 /**
  * Whether a repo's stored extractor version forces a full re-extract. NULL (never gated)
@@ -180,7 +180,7 @@ export async function indexRepo(
     const tree = parseSource(source, language);
 
     try {
-      const extraction = extractSymbols(source, tree, file.language, language);
+      const extraction = extractSymbols(source, tree, file.language, language, file.relativePath);
       const qualifiedNames = buildQualifiedNames(extraction);
       packages.push({ fileId, packageName: extraction.packageName });
 
