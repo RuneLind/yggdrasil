@@ -214,9 +214,6 @@ const KIND_RANK: Record<string, number> = { class: 0, function: 0, enum: 0, inte
 
 type Resolution = { target: TsTarget; hops: number } | { reason: TsUnresolvedReason };
 
-/** Unresolved reasons that still mean the module exports the name. */
-const PROVIDES: ReadonlySet<TsUnresolvedReason> = new Set(["no-symbol", "ambiguous", "hop-limit"]);
-
 const sameTarget = (a: TsTarget, b: TsTarget): boolean =>
   "symbolId" in a ? "symbolId" in b && a.symbolId === b.symbolId : "fileId" in b && a.fileId === b.fileId;
 
@@ -318,21 +315,28 @@ export function resolveTsModules(input: TsResolveInput): TsResolveOutput {
       else r = { reason: "no-symbol" };
     } else {
       r = { reason: "no-export" };
-      // `export *` never re-exports a default. As in ESM, a star source provides the name
-      // when it exports it, whether or not that resolves to a stored symbol; two sources
-      // providing different bindings make it ambiguous, and so not exported.
+      // `export *` never re-exports a default. A star source provides the name when the
+      // module it names has it among its exported names (exportedNames), however that
+      // resolves: to a symbol, or failing (a package, a missing file, a cycle, no stored
+      // symbol). A star specifier that is a package or a missing file provides nothing.
+      // One provider: its result. Several: a symbol or module when at least one reaches it
+      // and every other reaches the same one or fails only by hop-limit (a cut-off path
+      // proves no other binding); none reaching one: the first provider's failure; else
+      // ambiguous, and so not exported.
       if (name !== "default") {
         const provided: Resolution[] = [];
         for (const spec of starExports.get(fileId) ?? []) {
           const s = fromModule(fileId, spec, name);
-          if ("target" in s || PROVIDES.has(s.reason)) provided.push(s);
-          else if (s.reason !== "no-export" && r.reason === "no-export") r = s;
+          const source = moduleOf(fileId, spec);
+          if (source !== null && source !== "package" && exportedNames(source, 0, new Set()).has(name)) provided.push(s);
+          else if (!("target" in s) && s.reason !== "no-export" && r.reason === "no-export") r = s;
         }
-        if (provided.length === 1) r = provided[0];
+        const reached = provided.filter((p): p is Extract<Resolution, { target: TsTarget }> => "target" in p);
+        if (provided.length === 1 || (provided.length > 1 && reached.length === 0)) r = provided[0];
         else if (provided.length > 1) {
-          const [first, ...rest] = provided;
-          r = "target" in first && rest.every((p) => "target" in p && sameTarget(p.target, first.target))
-            ? first
+          const best = reached.reduce((a, b) => (b.hops < a.hops ? b : a));
+          r = provided.every((p) => ("target" in p ? sameTarget(p.target, best.target) : p.reason === "hop-limit"))
+            ? best
             : { reason: "ambiguous" };
         }
       }

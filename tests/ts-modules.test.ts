@@ -223,3 +223,45 @@ describe("resolveTsModules", () => {
     expect(r.imports[0].target).toEqual({ symbolId: "z-first" });
   });
 });
+
+describe("resolveTsModules: export * sources that export the name", () => {
+  const exp = (fileId: string, exported: string | null, rest: { local?: string; specifier?: string; imported?: string }) =>
+    ({ fileId, exported, local: rest.local ?? null, specifier: rest.specifier ?? null, imported: rest.imported ?? null, wrapped: false });
+  const star = (fileId: string, specifier: string) => exp(fileId, null, { specifier, imported: "*" });
+  const fileIds = (...ids: string[]) => ids.map((id) => ({ id, path: `${id}.ts` }));
+
+  // b.ts = `export * from "./s1"; export * from "./s2"`, s2.ts = `export function X`, u.ts imports X from b.
+  const s1Variants: Record<string, { exports: ReturnType<typeof exp>[]; imports: TsResolveInput["imports"] }> = {
+    'export { X } from "react"': { exports: [exp("s1", "X", { specifier: "react", imported: "X" })], imports: [] },
+    'import { X } from "lodash"; export { X }': { exports: [exp("s1", "X", { local: "X" })], imports: [{ fileId: "s1", local: "X", imported: "X", specifier: "lodash" }] },
+    'export { X } from "./missing"': { exports: [exp("s1", "X", { specifier: "./missing", imported: "X" })], imports: [] },
+    'export { X } from "./s1" (self-cycle)': { exports: [exp("s1", "X", { specifier: "./s1", imported: "X" })], imports: [] },
+  };
+  for (const [label, s1] of Object.entries(s1Variants)) {
+    test(`an unresolvable s1 (${label}) still provides X: X never falls through to s2`, () => {
+      const r = resolveTsModules({
+        files: fileIds("b", "s1", "s2", "u"),
+        imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./b" }, ...s1.imports],
+        exports: [star("b", "./s1"), star("b", "./s2"), ...s1.exports, exp("s2", "X", { local: "X" })],
+        symbols: [{ fileId: "s2", id: "s2-X", name: "X", kind: "function", line: 1 }],
+      });
+      expect(r.imports.filter((i) => i.fileId === "u")).toEqual([]);
+      expect(r.exports.filter((e) => e.fileId === "b")).toEqual([]);
+    });
+  }
+
+  test("the same symbol through two sources, one past the hop limit, resolves to that symbol", () => {
+    // s1: `export { X } from "./c"`; s2 reaches c's X through named re-exports m1..m5, past the limit.
+    const chain = Array.from({ length: MAX_REEXPORT_HOPS }, (_, i) => `m${i + 1}`);
+    const hops = ["s2", ...chain].map((id, i, all) => exp(id, "X", { specifier: `./${all[i + 1] ?? "c"}`, imported: "X" }));
+    const r = resolveTsModules({
+      files: fileIds("b", "s1", "s2", "c", "u", ...chain),
+      imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./b" }],
+      exports: [star("b", "./s1"), star("b", "./s2"), exp("s1", "X", { specifier: "./c", imported: "X" }), ...hops, exp("c", "X", { local: "X" })],
+      symbols: [{ fileId: "c", id: "c-X", name: "X", kind: "function", line: 1 }],
+    });
+    expect(r.exports.find((e) => e.fileId === "s2")).toBeUndefined(); // s2's own path is hop-limited
+    expect(r.imports).toEqual([{ fileId: "u", name: "X", target: { symbolId: "c-X" } }]);
+    expect(r.unresolved.ambiguous).toBe(0);
+  });
+});
