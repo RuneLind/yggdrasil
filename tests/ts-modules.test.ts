@@ -250,18 +250,36 @@ describe("resolveTsModules: export * sources that export the name", () => {
     });
   }
 
-  test("the same symbol through two sources, one past the hop limit, resolves to that symbol", () => {
-    // s1: `export { X } from "./c"`; s2 reaches c's X through named re-exports m1..m5, past the limit.
-    const chain = Array.from({ length: MAX_REEXPORT_HOPS }, (_, i) => `m${i + 1}`);
-    const hops = ["s2", ...chain].map((id, i, all) => exp(id, "X", { specifier: `./${all[i + 1] ?? "c"}`, imported: "X" }));
-    const r = resolveTsModules({
-      files: fileIds("b", "s1", "s2", "c", "u", ...chain),
-      imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./b" }],
-      exports: [star("b", "./s1"), star("b", "./s2"), exp("s1", "X", { specifier: "./c", imported: "X" }), ...hops, exp("c", "X", { local: "X" })],
-      symbols: [{ fileId: "c", id: "c-X", name: "X", kind: "function", line: 1 }],
+  // Several star sources providing X: each reaches a target (T), stops at the hop limit (H)
+  // or fails otherwise (F). Only all-T with one target binds; none-T gives s1's failure.
+  // c.ts and d.ts each declare `export function X`; `long(from, to)` reaches `to`'s X
+  // through 6 named re-exports, one past MAX_REEXPORT_HOPS.
+  const long = (from: string, to: string) => {
+    const chain = Array.from({ length: MAX_REEXPORT_HOPS }, (_, i) => `${from}m${i + 1}`);
+    return { files: chain, exports: [from, ...chain].map((id, i, all) => exp(id, "X", { specifier: `./${all[i + 1] ?? to}`, imported: "X" })) };
+  };
+  const via = (from: string, specifier: string) => ({ files: [], exports: [exp(from, "X", { specifier, imported: "X" })] });
+  const own = (from: string) => ({ files: [], exports: [exp(from, "X", { local: "X" })] });
+  const rows: { label: string; s1: ReturnType<typeof long>; s2: ReturnType<typeof long>; bound: string | null; reason?: "ambiguous" | "package" }[] = [
+    { label: "T + T, same target: bound", s1: via("s1", "./c"), s2: via("s2", "./c"), bound: "c-X" },
+    { label: "T + T, different targets: ambiguous", s1: via("s1", "./c"), s2: via("s2", "./d"), bound: null, reason: "ambiguous" },
+    { label: "H to a different symbol + T: ambiguous", s1: long("s1", "d"), s2: own("s2"), bound: null, reason: "ambiguous" },
+    { label: "T + H to the same symbol: ambiguous", s1: via("s1", "./c"), s2: long("s2", "c"), bound: null, reason: "ambiguous" },
+    { label: "F + T: ambiguous", s1: via("s1", "react"), s2: own("s2"), bound: null, reason: "ambiguous" },
+    { label: "F + F: s1's failure, no crash", s1: via("s1", "react"), s2: via("s2", "./nope"), bound: null, reason: "package" },
+  ];
+  for (const row of rows) {
+    test(`several providers: ${row.label}`, () => {
+      const r = resolveTsModules({
+        files: fileIds("b", "s1", "s2", "c", "d", "u", ...row.s1.files, ...row.s2.files),
+        imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./b" }],
+        exports: [star("b", "./s1"), star("b", "./s2"), ...row.s1.exports, ...row.s2.exports, exp("c", "X", { local: "X" }), exp("d", "X", { local: "X" })],
+        symbols: ["s2", "c", "d"].map((fileId) => ({ fileId, id: `${fileId}-X`, name: "X", kind: "function", line: 1 })),
+      });
+      expect(r.imports.filter((i) => i.fileId === "u")).toEqual(row.bound ? [{ fileId: "u", name: "X", target: { symbolId: row.bound } }] : []);
+      expect(r.unresolved.ambiguous).toBe(row.reason === "ambiguous" ? 1 : 0);
+      if (row.reason === "package") expect(r.unresolved.package).toBe(1);
+      expect(r.unresolved["file-not-found"]).toBe(0);
     });
-    expect(r.exports.find((e) => e.fileId === "s2")).toBeUndefined(); // s2's own path is hop-limited
-    expect(r.imports).toEqual([{ fileId: "u", name: "X", target: { symbolId: "c-X" } }]);
-    expect(r.unresolved.ambiguous).toBe(0);
-  });
+  }
 });

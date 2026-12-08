@@ -319,10 +319,9 @@ export function resolveTsModules(input: TsResolveInput): TsResolveOutput {
       // module it names has it among its exported names (exportedNames), however that
       // resolves: to a symbol, or failing (a package, a missing file, a cycle, no stored
       // symbol). A star specifier that is a package or a missing file provides nothing.
-      // One provider: its result. Several: a symbol or module when at least one reaches it
-      // and every other reaches the same one or fails only by hop-limit (a cut-off path
-      // proves no other binding); none reaching one: the first provider's failure; else
-      // ambiguous, and so not exported.
+      // One provider: its result. Several: the target when every one reaches the same
+      // target; none reaching one: the first provider's failure; else (different targets,
+      // or a target beside any failure, hop-limit included) ambiguous, and so not exported.
       if (name !== "default") {
         const provided: Resolution[] = [];
         for (const spec of starExports.get(fileId) ?? []) {
@@ -335,7 +334,7 @@ export function resolveTsModules(input: TsResolveInput): TsResolveOutput {
         if (provided.length === 1 || (provided.length > 1 && reached.length === 0)) r = provided[0];
         else if (provided.length > 1) {
           const best = reached.reduce((a, b) => (b.hops < a.hops ? b : a));
-          r = provided.every((p) => ("target" in p ? sameTarget(p.target, best.target) : p.reason === "hop-limit"))
+          r = reached.length === provided.length && reached.every((p) => sameTarget(p.target, best.target))
             ? best
             : { reason: "ambiguous" };
         }
