@@ -79,6 +79,41 @@ describe("extractTsCalls", () => {
   });
 });
 
+describe("extractTsCalls: fix round 1", () => {
+  test("a declaration inside a switch case shadows the module binding for the whole switch body", async () => {
+    expect(await callsOf([
+      "function F(k) {",
+      "  switch (k) {",
+      "    case 1: const foo = () => 1; foo();",
+      "    default: bar();",
+      "    case 2: { function bar() {} }",
+      "  }",
+      "  foo();",
+      "}",
+    ].join("\n"))).toEqual(["|none|foo|declared@3", "|none|bar|@4", "|none|foo|@7"]);
+  });
+
+  test("`this` is the class only in its methods, accessors, fields, static blocks and arrows inside them", async () => {
+    expect(await callsOf([
+      "class A {",
+      "  go() { this.a(); const f = () => this.b(); }",
+      "  get g() { return this.c(); }",
+      "  field = () => this.d();",
+      "  static { this.e(); }",
+      "  handlers = { onClick() { this.f(); } };",
+      "  run() { const o = { m() { this.g(); }, n: function () { this.h(); } }; function i() { this.i(); } }",
+      "}",
+      "function free() { this.j(); }",
+      "this.k();",
+    ].join("\n"))).toEqual([
+      "this|this|a|@2", "this|this|b|@2", "this|this|c|@3", "this|this|d|@4", "this|this|e|@5",
+      "this|this|f|declared@6",
+      "this|this|g|declared@7", "this|this|h|declared@7", "this|this|i|declared@7",
+      "this|this|j|declared@9", "this|this|k|@10",
+    ]);
+  });
+});
+
 describe("extractTsStaticProperties", () => {
   test("module-level `X.p = Y` with identifiers on both sides only", async () => {
     const source = [
@@ -98,8 +133,9 @@ const site = (over: Partial<TsCallSite>): TsCallSite => ({
   receiver: null, receiverKind: "none", method: "f", declared: false, line: 1, ...over,
 });
 
-const sym = (id: string, fileId: string, name: string, kind = "function", parentId: string | null = null) =>
-  ({ id, fileId, name, kind, parentId, isLocal: false, line: 1 });
+const sym = (
+  id: string, fileId: string, name: string, kind = "function", parentId: string | null = null, isLocal = false, line = 1,
+) => ({ id, fileId, name, kind, parentId, isLocal, line });
 
 describe("resolveTsCalls", () => {
   const base: Omit<TsCallInput, "sites"> = {
@@ -136,6 +172,61 @@ describe("resolveTsCalls", () => {
     expect(reasonOf({ method: "Nav", declared: true })).toBe("local-binding");
     expect(reasonOf({ receiver: "this", receiverKind: "this", method: "m" })).toBe("this-member");
     expect(reasonOf({ receiverKind: "chain-or-expression", method: "f()" })).toBe("expression");
+  });
+
+  test("this.m() reaches only the class's own direct member, never a local object-literal method", () => {
+    const out = resolveTsCalls({
+      ...base,
+      symbols: [
+        ...base.symbols,
+        sym("A", "app", "A", "class"),
+        sym("objSave", "app", "save", "method", "A", true, 2),
+        sym("go", "app", "go", "method", "A", false, 4),
+        sym("save", "app", "save", "method", "A", false, 5),
+      ],
+      sites: [site({ sourceId: "go", callerParentId: "A", receiver: "this", receiverKind: "this", method: "save", line: 4 })],
+    });
+    expect(out.edges.map((e) => `${e.targetId} ${e.resolution}`)).toEqual(["save local"]);
+  });
+
+  test("a `this` the extractor marks as not the class's stays unresolved", () => {
+    const sites = [true, false].map((declared) =>
+      site({ sourceId: "go", callerParentId: "A", receiver: "this", receiverKind: "this", method: "m", declared }));
+    const out = resolveTsCalls({
+      ...base, sites,
+      symbols: [...base.symbols, sym("A", "app", "A", "class"), sym("go", "app", "go", "method", "A"), sym("m", "app", "m", "method", "A")],
+    });
+    expect(out.unresolved["this-member"]).toBe(1);
+    expect(out.edges.map((e) => `${e.targetId} ${e.resolution}`)).toEqual(["m local"]);
+  });
+
+  test("two sites on one line reaching one target keep the strongest tag, static over local over chain, in any order", () => {
+    const sites = [
+      site({ id: "1", receiver: "Nav", receiverKind: "static-type", method: "Alert", line: 3 }),
+      site({ id: "2", method: "Alert", line: 3 }),
+      site({ id: "3", method: "lokal", line: 4 }),
+      site({ id: "4", receiver: "Nav", receiverKind: "static-type", method: "lokal", line: 4 }),
+      site({ id: "5", callerParentId: "A", receiver: "this", receiverKind: "this", method: "m", line: 5 }),
+      site({ id: "6", method: "m", line: 5 }),
+    ];
+    const input = {
+      ...base,
+      bindings: [
+        ...base.bindings,
+        { fileId: "nav", role: "export" as const, name: "Alert", symbolId: "alert", targetFileId: null },
+        { fileId: "app", role: "import" as const, name: "Alert", symbolId: "alert", targetFileId: null },
+        { fileId: "nav", role: "export" as const, name: "lokal", symbolId: "lokal", targetFileId: null },
+        { fileId: "app", role: "import" as const, name: "m", symbolId: "m", targetFileId: null },
+      ],
+      symbols: [
+        ...base.symbols, sym("alert", "nav", "Alert"), sym("lokal", "app", "lokal"),
+        sym("A", "app", "A", "class"), sym("m", "app", "m", "method", "A"),
+      ],
+    };
+    const tags = (s: TsCallSite[]) => resolveTsCalls({ ...input, sites: s }).edges.map((e) => `${e.targetId} ${e.resolution} @${e.line}`);
+    const strongest = ["alert static @3", "lokal local @4", "m static @5"];
+    expect(tags(sites)).toEqual(strongest);
+    expect(tags([...sites].reverse())).toEqual(strongest);
   });
 
   test("a call of the caller itself is resolved but gives no edge", () => {

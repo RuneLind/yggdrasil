@@ -4,7 +4,9 @@ import type postgres from "postgres";
  * TypeScript `calls` edges from ci_call_sites, resolved through ci_ts_bindings: no type
  * inference, no class hierarchy. A site's callee is a member chain `head.s1.….method`.
  *
- * - `this.m()`: the method or arrow field `m` of the caller's class (resolution `local`).
+ * - `this.m()`: the method or arrow field `m` declared directly in the caller's class
+ *   (resolution `local`), when `this` there is the class (not inside an object literal's
+ *   method or a non-arrow function).
  * - The head: the file's import binding of that name (`static`), else a top-level
  *   function or class of the same file (`local`). A head the enclosing code declares
  *   (a parameter or local) is not the module binding and stays unresolved.
@@ -13,6 +15,7 @@ import type postgres from "postgres";
  *   Anything else stays unresolved; a site never falls back to a prefix of its chain.
  *   Any step makes the resolution `chain`.
  * - The end must be a function, method or class; the caller itself is never a target.
+ * - Sites on one line reaching one target give one edge with the strongest resolution.
  */
 
 export interface TsCallSite {
@@ -24,7 +27,7 @@ export interface TsCallSite {
   receiver: string | null;
   receiverKind: string;
   method: string;
-  /** The chain's head is a parameter or local declaration around the site. */
+  /** The chain's head is a parameter or local declaration around the site; for `this`, it is not the class. */
   declared: boolean;
   line: number;
 }
@@ -50,6 +53,9 @@ export interface TsCallOutput {
   unresolved: Record<TsCallUnresolvedReason, number>;
 }
 
+/** Strongest first, as for Java/Kotlin (see rebuildEdges): static, local, chain. */
+const RESOLUTION_RANK: Record<TsCallResolution, number> = { static: 0, local: 1, chain: 2 };
+
 const CALLABLE_TARGETS: ReadonlySet<string> = new Set(["function", "method", "class"]);
 /** Kinds a same-file head or a static property value may name. */
 const MODULE_VALUES: ReadonlySet<string> = new Set(["function", "class"]);
@@ -74,7 +80,8 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
       const k = key(s.fileId, s.name);
       if (!moduleValues.has(k)) moduleValues.set(k, s);
     }
-    if (s.parentId !== null && s.kind === "method") {
+    // Only the class's own members: not a method of an object literal inside one.
+    if (s.parentId !== null && !s.isLocal && s.kind === "method") {
       const k = key(s.parentId, s.name);
       if (!members.has(k)) members.set(k, s);
     }
@@ -98,7 +105,7 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
     if (site.receiverKind === "chain-or-expression" && site.receiver === null) return "expression";
     const chain = site.receiver === null ? [site.method] : [...site.receiver.split("."), site.method];
     if (chain[0] === "this") {
-      if (chain.length !== 2 || site.callerParentId === null) return "this-member";
+      if (chain.length !== 2 || site.callerParentId === null || site.declared) return "this-member";
       const m = members.get(key(site.callerParentId, chain[1]));
       return m ? { targetId: m.id, resolution: "local" } : "this-member";
     }
@@ -138,8 +145,10 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
     return { targetId: target.id, resolution };
   };
 
-  const seen = new Set<string>();
-  for (const site of input.sites) {
+  const edges = new Map<string, TsCallOutput["edges"][number]>();
+  const ordered = [...input.sites].sort((a, b) =>
+    a.fileId < b.fileId ? -1 : a.fileId > b.fileId ? 1 : a.line - b.line || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const site of ordered) {
     const r = resolveSite(site);
     if (typeof r === "string") {
       out.unresolved[r]++;
@@ -148,10 +157,11 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
     out.resolved[r.resolution]++;
     if (r.targetId === site.sourceId) continue;
     const k = key(site.sourceId, r.targetId, String(site.line));
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.edges.push({ sourceId: site.sourceId, targetId: r.targetId, line: site.line, resolution: r.resolution });
+    const prev = edges.get(k);
+    if (prev && RESOLUTION_RANK[prev.resolution] <= RESOLUTION_RANK[r.resolution]) continue;
+    edges.set(k, { sourceId: site.sourceId, targetId: r.targetId, line: site.line, resolution: r.resolution });
   }
+  out.edges = [...edges.values()];
   return out;
 }
 

@@ -86,6 +86,40 @@ const FILES: Record<string, string> = {
     "  return lokal();",
     "}",
   ].join("\n"),
+  "src/fix/b.ts": "export const foo = () => 1;\n",
+  "src/fix/switch.tsx": [
+    'import { foo } from "./b";',
+    "export function F(k: number) {",
+    "  switch (k) {",
+    "    case 1: const foo = () => 1; foo();",
+    "  }",
+    "}",
+  ].join("\n"),
+  "src/fix/a.tsx": [
+    "export class A {",
+    "  render() { const h = { save() { return 1; } }; return h; }",
+    "  go() { this.save(); }",
+    "  run() {",
+    "    const o = { m() { this.save(); } };",
+    "    const f = () => this.save();",
+    "    function g() { this.save(); }",
+    "    return [o, f, g];",
+    "  }",
+    "  save() { return 2; }",
+    "}",
+    "export class B {",
+    "  handlers = { onClick() { this.save(); } };",
+    "  save() { return 3; }",
+    "}",
+  ].join("\n"),
+  "src/fix/tags.tsx": [
+    'import * as Nav from "./nav";',
+    'import { Alert } from "./nav";',
+    "export function T() {",
+    "  return <div><Alert /><Nav.Alert /></div>;",
+    "}",
+  ].join("\n"),
+  "src/fix/nav.tsx": "export function Alert() { return null; }\n",
 };
 
 describe.skipIf(!RUN)("TypeScript calls (integration)", () => {
@@ -142,6 +176,24 @@ describe.skipIf(!RUN)("TypeScript calls (integration)", () => {
       "src/comp/teller.Teller.minus local @2",
       "src/comp/teller.Teller.pluss local @2",
     ]);
+  });
+
+  test("a const in a switch case shadows the import of its name", async () => {
+    expect(await callsFrom("src/fix/switch.F")).toEqual([]);
+  });
+
+  test("this.save() reaches the class's own save, not an object literal's, and not from a function that rebinds this", async () => {
+    // Both saves are named src/fix/a.A.save: the class's is the one on line 10.
+    const edges = await repo.edgesTo("src/fix/a.A.save", "calls");
+    expect(edges.map((e) => `${e.source} ${e.resolution} @${e.line} -> ${e.targetLine}`).sort()).toEqual([
+      "src/fix/a.A.go local @3 -> 10",
+      "src/fix/a.A.run local @6 -> 10",
+    ]);
+    expect(await repo.edgesTo("src/fix/a.B.save", "calls")).toEqual([]);
+  });
+
+  test("an import and a namespace step to one target on one line keep the strongest tag", async () => {
+    expect(await callsFrom("src/fix/tags.T")).toEqual(["src/fix/nav.Alert static @4"]);
   });
 
   test("an incremental reindex of a callee file rebuilds the callers' edges into it", async () => {

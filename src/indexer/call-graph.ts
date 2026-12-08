@@ -69,7 +69,7 @@ interface CallGraphAdapter {
 // silently indexing symbols with a permanently empty call graph.
 //
 // TypeScript/tsx store call sites and JSX uses only: `extends`/`implements` is not read
-// for them, and their sites resolve through ci_ts_bindings (rebuildTsCallEdges), not the
+// for them, and their sites resolve through ci_ts_bindings (insertTsCallEdges), not the
 // Java/Kotlin lookup.
 const tsAdapter: CallGraphAdapter = { extractCalls: extractTsCalls, extractInheritance: () => {} };
 const CALL_GRAPH_ADAPTERS: Partial<Record<SupportedLanguage, CallGraphAdapter>> = {

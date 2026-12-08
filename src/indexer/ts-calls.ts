@@ -9,11 +9,16 @@ import { classifyReceiver, type ExtractedCall } from "./scope-walk.ts";
  * `this.a.b()` keeps its `this.a` receiver and stays unresolved) is still a call site; an
  * intrinsic JSX element (`<div>`) is not. `receiverDeclared`: the chain's first identifier
  * is a parameter or local declaration of an enclosing function or block, so it is not the
- * module binding of that name (Phase 2 leaves such a site unresolved).
+ * module binding of that name (Phase 2 leaves such a site unresolved); for a `this` head,
+ * `this` is not the class instance (see thisBinding).
  */
 export function extractTsCalls(root: SyntaxNode, source: string, calls: ExtractedCall[]): void {
   const scopes: Set<string>[] = [];
   const declared = (name: string) => scopes.some((s) => s.has(name));
+  // Per enclosing `this`-binding construct, innermost last: whether its `this` is the class.
+  const thisIsClass: boolean[] = [];
+  // Module-level `this` rebinds nothing; such a site has no class to resolve against anyway.
+  const thisDeclared = () => thisIsClass.length > 0 && !thisIsClass[thisIsClass.length - 1];
 
   const record = (callee: SyntaxNode, site: SyntaxNode, argCount: number | null) => {
     const path = calleePath(callee, source);
@@ -28,12 +33,14 @@ export function extractTsCalls(root: SyntaxNode, source: string, calls: Extracte
     }
     const receiver = path.slice(0, -1).join(".");
     const kind = receiver === "this" ? "this" : classifyReceiver(receiver);
-    calls.push(site_(site, receiver, kind, path[path.length - 1], head !== "this" && declared(head), argCount));
+    calls.push(site_(site, receiver, kind, path[path.length - 1], head === "this" ? thisDeclared() : declared(head), argCount));
   };
 
   const visit = (node: SyntaxNode) => {
     const frame = scopeFrame(node, source);
     if (frame) scopes.push(frame);
+    const binding = thisBinding(node);
+    if (binding !== null) thisIsClass.push(binding);
 
     if (node.type === "call_expression") {
       const fn = node.childForFieldName("function");
@@ -51,6 +58,7 @@ export function extractTsCalls(root: SyntaxNode, source: string, calls: Extracte
 
     for (let i = 0; i < node.namedChildCount; i++) visit(node.namedChild(i)!);
     if (frame) scopes.pop();
+    if (binding !== null) thisIsClass.pop();
   };
   visit(root);
 }
@@ -85,6 +93,28 @@ function calleePath(node: SyntaxNode, source: string): string[] | null {
   return null;
 }
 
+/**
+ * Whether `node` rebinds `this`, and to the class instance (or the class, for `static`)
+ * or not: a class body's method, accessor, constructor, field initializer or static block
+ * binds it to the class; any other non-arrow function, an object literal's method
+ * included, binds it to something else. Null for a node that does not rebind it (arrows
+ * inherit it).
+ */
+function thisBinding(node: SyntaxNode): boolean | null {
+  switch (node.type) {
+    case "method_definition":
+    case "public_field_definition":
+    case "class_static_block":
+      return node.parent?.type === "class_body";
+    case "function_declaration":
+    case "function_expression":
+    case "generator_function":
+    case "generator_function_declaration":
+      return false;
+  }
+  return null;
+}
+
 const FUNCTION_NODES: ReadonlySet<string> = new Set([
   "function_declaration", "function_expression", "arrow_function", "method_definition",
   "generator_function", "generator_function_declaration",
@@ -109,8 +139,16 @@ function scopeFrame(node: SyntaxNode, source: string): Set<string> | null {
     }
     return names;
   }
-  if (node.type === "statement_block" || node.type === "switch_body" || node.type === "class_static_block") {
+  if (node.type === "statement_block") {
     for (let i = 0; i < node.namedChildCount; i++) declarationNames(node.namedChild(i)!, source, names);
+    return names;
+  }
+  // One block scope for the whole switch: its declarations sit in the case/default clauses.
+  if (node.type === "switch_body") {
+    for (let i = 0; i < node.namedChildCount; i++) {
+      const clause = node.namedChild(i)!;
+      for (let j = 0; j < clause.namedChildCount; j++) declarationNames(clause.namedChild(j)!, source, names);
+    }
     return names;
   }
   if (node.type === "for_statement" || node.type === "for_in_statement") {
