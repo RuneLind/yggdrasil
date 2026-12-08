@@ -4,6 +4,7 @@ import { CONTAINER_KINDS } from "./symbol-extractor.ts";
 import type { CallGraphResult } from "./call-graph.ts";
 import type { ExtractedSymbol } from "./symbol-extractor.ts";
 import { canonicalType, fitOf, narrowOverloads, type TypeContext } from "./overloads.ts";
+import { insertTsCallEdges, TS_LANGUAGES, type TsCallOutput } from "./ts-call-resolver.ts";
 
 const CALLABLE_KINDS: ReadonlySet<string> = new Set(["method", "function", "constructor"]);
 
@@ -92,13 +93,22 @@ export async function storeCallGraph(
   for (let i = 0; i < refRows.length; i += 1000) {
     await sql`INSERT INTO ci_inheritance_refs ${sql(refRows.slice(i, i + 1000))}`;
   }
+  const statics = (callGraph.tsStaticProperties ?? []).map((p) => ({
+    file_id: fileId, object_name: p.object, property_name: p.property, value_name: p.value, line: p.line,
+  }));
+  for (let i = 0; i < statics.length; i += 1000) {
+    await sql`INSERT INTO ci_ts_static_props ${sql(statics.slice(i, i + 1000))}`;
+  }
 }
 
 
 export interface RebuildResult {
   inheritanceEdges: number;
   overrideEdges: number;
+  /** Java, Kotlin and TypeScript calls edges together. */
   callEdges: number;
+  /** TypeScript call sites and how they resolved (see insertTsCallEdges). */
+  ts: TsCallOutput & { sites: number };
 }
 
 /**
@@ -137,6 +147,9 @@ export interface RebuildResult {
  *    (resolveDerivedReceivers).
  *
  * The caller itself is never a target.
+ *
+ * TypeScript sites skip all of this: they resolve through ci_ts_bindings
+ * (insertTsCallEdges), so rebuildTsBindings must run first.
  */
 export async function rebuildEdges(repoId: string): Promise<RebuildResult> {
   return sql.begin(async (tx) => {
@@ -151,7 +164,8 @@ export async function rebuildEdges(repoId: string): Promise<RebuildResult> {
     const overrideEdges = await insertOverrideEdges(tx);
     await resolveTypeNames(tx, repoId, "calls");
     const callEdges = await insertCallEdges(tx, repoId);
-    return { inheritanceEdges, overrideEdges, callEdges };
+    const ts = await insertTsCallEdges(tx, repoId);
+    return { inheritanceEdges, overrideEdges, callEdges: callEdges + ts.edges.length, ts };
   });
 }
 
@@ -247,20 +261,20 @@ async function resolveTypeNames(tx: Tx, repoId: string, phase: "declarations" | 
       FROM ci_call_sites cs
       JOIN ci_files f ON f.id = cs.file_id
       JOIN ci_symbols src ON src.id = cs.source_symbol_id
-      WHERE f.repo_id = ${repoId} AND cs.receiver_kind <> 'super'
+      WHERE f.repo_id = ${repoId} AND f.language <> ALL(${TS_LANGUAGES}) AND cs.receiver_kind <> 'super'
         AND (cs.receiver_type IS NOT NULL OR cs.receiver_kind = 'static-type')
       UNION ALL
       SELECT 'super', cs.id, cs.file_id, f.package_name, src.parent_id, cs.receiver_type
       FROM ci_call_sites cs
       JOIN ci_files f ON f.id = cs.file_id
       JOIN ci_symbols src ON src.id = cs.source_symbol_id
-      WHERE f.repo_id = ${repoId} AND cs.receiver_kind = 'super' AND cs.receiver_type IS NOT NULL
+      WHERE f.repo_id = ${repoId} AND f.language <> ALL(${TS_LANGUAGES}) AND cs.receiver_kind = 'super' AND cs.receiver_type IS NOT NULL
       UNION ALL
       SELECT 'implicit', cs.id, cs.file_id, f.package_name, src.parent_id, cs.implicit_receiver_type
       FROM ci_call_sites cs
       JOIN ci_files f ON f.id = cs.file_id
       JOIN ci_symbols src ON src.id = cs.source_symbol_id
-      WHERE f.repo_id = ${repoId} AND cs.implicit_receiver_type IS NOT NULL
+      WHERE f.repo_id = ${repoId} AND f.language <> ALL(${TS_LANGUAGES}) AND cs.implicit_receiver_type IS NOT NULL
     `;
   }
   await tx`ANALYZE ci_tmp_type_refs`;
@@ -530,7 +544,7 @@ async function insertCallEdges(tx: Tx, repoId: string): Promise<number> {
     FROM ci_call_sites cs
     JOIN ci_files f ON f.id = cs.file_id
     JOIN ci_symbols src ON src.id = cs.source_symbol_id
-    WHERE f.repo_id = ${repoId}
+    WHERE f.repo_id = ${repoId} AND f.language <> ALL(${TS_LANGUAGES})
   `;
   await tx`CREATE INDEX ON ci_tmp_sites (id)`;
   await tx`ANALYZE ci_tmp_sites (id, receiver_kind)`;

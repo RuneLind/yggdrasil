@@ -108,6 +108,7 @@ export async function deleteFileData(fileId: string): Promise<void> {
     sql`DELETE FROM ci_ts_imports WHERE file_id = ${fileId}`,
     sql`DELETE FROM ci_ts_exports WHERE file_id = ${fileId}`,
     sql`DELETE FROM ci_ts_bindings WHERE file_id = ${fileId}`,
+    sql`DELETE FROM ci_ts_static_props WHERE file_id = ${fileId}`,
   ]);
 }
 
