@@ -97,6 +97,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
 // A Java class's constructor shares its suffix (`p.Svc` and `p.Svc.Svc`).
 const SVC = "YggCtorFallbackService";
 const MIX = "YggCtorFallbackMixed";
+const ONE = "YggCtorFallbackSingle";
 
 describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its constructors", () => {
   let j: FixtureRepo;
@@ -106,6 +107,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its const
       [`src/main/java/p/q/${SVC}.java`]:
         `package p.q;\npublic class ${SVC} {\n  public ${SVC}(int x) {}\n  public ${SVC}(String s) {}\n  void run() {}\n}\n`,
       [`src/main/java/p/q/${MIX}.java`]: `package p.q;\npublic class ${MIX} {\n  public ${MIX}() {}\n}\n`,
+      [`src/main/java/p/q/${ONE}.java`]: `package p.q;\npublic class ${ONE} {\n  public ${ONE}(int x) {}\n}\n`,
       [`src/main/kotlin/r/Mixed.kt`]: `package r\n\nfun ${MIX}(): Int = 1\n`,
     });
   });
@@ -118,6 +120,19 @@ describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its const
     const r = await call(SVC, j.name) as Reply;
     expect(r.candidates).toBeUndefined();
     expect(r.symbol).toMatchObject({ qualified_name: `p.q.${SVC}`, kind: "class" });
+  });
+
+  test("a dotted query matching a class and its own constructors by name only lists them all with the name-only note", async () => {
+    for (const [cls, total] of [[ONE, 2], [SVC, 3]] as const) {
+      const r = await call(`nowhere.${cls}`, j.name) as Reply;
+      expect(r.symbol).toBeUndefined();
+      expect(r.total).toBe(total);
+      expect(r.candidates!.map((c) => c.qualified_name)[0]).toBe(`p.q.${cls}`);
+      expect(r.candidates!.length).toBe(total);
+      expect(r.note).toBe(
+        "one symbol matches by name only, not by the qualified-name suffix; call symbol_context again with its qualified_name",
+      );
+    }
   });
 
   test("a match besides the class and its constructors keeps the candidate list", async () => {

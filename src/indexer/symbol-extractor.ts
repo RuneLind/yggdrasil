@@ -278,15 +278,13 @@ const LOCAL_SCOPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A TypeScript class field's class is a `class_declaration` outside any local scope, so the
- * field is stored as that class's method; a field of a class expression, an anonymous
- * `export default class` or a class declared in a function body is not stored.
+ * A TypeScript class field's class is a `class_declaration` (stored as a symbol, local or
+ * not), so the field is stored as that class's method; a field of a class expression, an
+ * anonymous `export default class` or an `abstract class` would have no parent and is not stored.
  */
 function inStoredClassDeclaration(field: SyntaxNode): boolean {
   const cls = field.parent?.type === "class_body" ? field.parent.parent : null;
-  if (cls?.type !== "class_declaration") return false;
-  for (let n = cls.parent; n; n = n.parent) if (LOCAL_SCOPES.has(n.type)) return false;
-  return true;
+  return cls?.type === "class_declaration";
 }
 
 /**

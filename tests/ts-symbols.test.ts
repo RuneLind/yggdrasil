@@ -78,7 +78,7 @@ describe("TypeScript symbols", () => {
     ]);
   });
 
-  test("a class-field arrow is a method only in a stored, non-local class declaration", async () => {
+  test("a class-field arrow is a method only in a class declaration (local or not)", async () => {
     const got = await qualified("tsx", "src/a/cls.tsx", [
       "const K = class { kh = () => 1; };",
       "export default class { dh = () => 2; }",
@@ -89,11 +89,36 @@ describe("TypeScript symbols", () => {
     expect(got).toEqual([
       "function src/a/cls.f",
       "class src/a/cls.L local",
+      "method src/a/cls.L.lh",
       "function src/a/cls.g",
       "class src/a/cls.M local",
+      "method src/a/cls.M.mh",
       "class src/a/cls.N",
       "method src/a/cls.N.nh",
     ]);
+  });
+
+  test("a class declared in a function keeps its arrow fields as methods, parented like its methods", async () => {
+    await initParser();
+    const language = await loadLanguage("tsx");
+    const source = "function f() { class L { lm() {} lh = () => 3; } }\n";
+    const tree = parseSource(source, language)!;
+    try {
+      const { symbols } = extractSymbols(source, tree, "tsx", language, "src/a/cls.tsx");
+      const row = (name: string) => {
+        const s = symbols.find((x) => x.name === name)!;
+        return s && { kind: s.kind, parent: s.parentIndex === null ? null : symbols[s.parentIndex].name, local: s.isLocal };
+      };
+      expect(row("lm")).toEqual({ kind: "method", parent: "L", local: false });
+      expect(row("lh")).toEqual(row("lm"));
+    } finally {
+      tree.delete();
+    }
+  });
+
+  test("an abstract class is not stored as a class: its arrow fields are dropped, its methods stored without a parent", async () => {
+    expect(await qualified("tsx", "src/a/abs.tsx", "abstract class A { f = () => 1; m() {} }\n", true))
+      .toEqual(["method src/a/abs.m"]);
   });
 
   test("a const function's signature is its statement", async () => {

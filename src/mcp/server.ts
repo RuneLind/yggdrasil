@@ -262,8 +262,9 @@ function withoutOwnConstructors<T extends CiSymbol>(matches: T[], total: number)
 /**
  * symbol_context: the symbol with exactly `qualified_name` (the first of several), else
  * the short-name fallback (findSymbolsByShortName): one suffix match, or one name match
- * for a query without a `.`, answers with its context (a class counts once with its own
- * constructors); otherwise candidates and no context, so a short name never silently picks one.
+ * for a query without a `.`, answers with its context; otherwise candidates and no context,
+ * so a short name never silently picks one. A class and its own constructors count as one
+ * match, for both decisions; `total` and the candidates still list each of them.
  */
 export async function symbolContextTool(args: { qualified_name: string; repo?: string }) {
   const { qualified_name, repo } = args;
@@ -286,7 +287,8 @@ export async function symbolContextTool(args: { qualified_name: string; repo?: s
           ...(c.github_url ? { commit: c.commit, github_url: c.github_url } : {}),
         })),
         total: short.total,
-        note: short.total === 1 ? ONE_NAME_MATCH_NOTE : SHORT_NAME_NOTE,
+        // Reached with one hit only for a dotted query matched by name only.
+        note: hits?.length === 1 ? ONE_NAME_MATCH_NOTE : SHORT_NAME_NOTE,
       });
     }
   }
@@ -347,7 +349,7 @@ server.tool(
     "Pass a qualified name. A TypeScript one is `<module>.<name>`, a class member's `<module>.<Class>.<member>`, where the module is the file path from the repo root without its extension and with every other `.` replaced by `_` (e.g. `src/hooks/useFoo.useFoo`). " +
     "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment. " +
     "One suffix match, or one name match for a query without a `.`, returns that symbol's context; a class matched together with its own constructors counts as one match on the class. " +
-    "Otherwise it returns JSON `candidates` (at most 10, with `total` and a `note`) and no context: several matches, or a query with a `.` whose one match is by name only (a one-element list). Call again with a candidate's qualified_name. " +
+    "Otherwise it returns JSON `candidates` (at most 10, with `total` and a `note`) and no context: several matches, or a query with a `.` whose one match is by name only, which gets the name-only note (a class matched by name with its own constructors lists them all, and `total` counts them all). Call again with a candidate's qualified_name. " +
     "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
   {
     qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),
