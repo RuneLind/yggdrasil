@@ -100,10 +100,14 @@ export async function setUnchangedFileLinks(fileIds: string[], commit: string, c
 }
 
 export async function deleteFileData(fileId: string): Promise<void> {
-  // ci_symbols cascade-deletes ci_edges via FK; import_map needs explicit delete
+  // ci_symbols cascade-deletes ci_edges (and ci_ts_bindings rows targeting them) via FK;
+  // the file's own import/export rows need explicit deletes.
   await Promise.all([
     sql`DELETE FROM ci_symbols WHERE file_id = ${fileId}`,
     sql`DELETE FROM ci_import_map WHERE file_id = ${fileId}`,
+    sql`DELETE FROM ci_ts_imports WHERE file_id = ${fileId}`,
+    sql`DELETE FROM ci_ts_exports WHERE file_id = ${fileId}`,
+    sql`DELETE FROM ci_ts_bindings WHERE file_id = ${fileId}`,
   ]);
 }
 

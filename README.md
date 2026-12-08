@@ -44,6 +44,8 @@ bun run dev                           # …or in watch mode (auto-reload on edit
 
 **TypeScript names.** A top-level TypeScript (or `.js`/`.jsx`) symbol's `package_name` is its module: the file path from the repo root, extension stripped, every other `.` replaced by `_` (`src/hooks/useCallbackState`, `src/x/foo_test`). Its qualified name is `<module>.<name>` (`src/hooks/useCallbackState.useAsyncCallbackState`), and a class member's is `<module>.<Class>.<member>`. Top-level `const`/`let`/`var` bound to an arrow function or function expression is stored as kind `function`, and a field bound to one in a class declaration as kind `method`. An arrow or function expression bound to a `const` inside a function is not a symbol, nor is an arrow field of a class expression, an anonymous `export default class` or an `abstract class`; an arrow field of a class declared inside a function is a method of that (local) class. An `abstract class` is not stored as a class: its ordinary methods are stored as methods with no parent (`<module>.<method>`). A declaration inside a function, arrow, function expression or method body (`function helper() {}` in a component) is stored as local (`is_local`), as in Java and Kotlin; its qualified name still has the module prefix. TypeScript has no call graph yet.
 
+**TypeScript imports and exports.** Java resolves an import by its dotted name; TypeScript resolves it by file. Phase 1 stores each TypeScript file's import bindings (`ci_ts_imports`: named, default, namespace, aliased, type-only) and exports (`ci_ts_exports`: declarations, `export { X }`, `export default X`, `export … from`, `export * from`, `export * as X from`). Phase 2, before the call graph, rebuilds `ci_ts_bindings` for the whole repo: each import binding (`role = 'import'`, `name` = the local name) and each name a module exports (`role = 'export'`, `export *` expanded, `default` not passed on) maps to a symbol (`target_symbol_id`) or, for a namespace (`import * as X`, `export * as X`, `export { X }` of a namespace import), a module (`target_file_id`). A relative specifier resolves as `moduleResolution: bundler` does: the exact file, then `.ts`, `.tsx`, `.js`, `.jsx`, then `index.*` (a `.js` specifier also matches the `.ts` beside it); re-exports are followed at most 5 hops. A default export `hoc(X)` or `hoc(…)(X)` resolves to `X` when `X` is a symbol of the same file. Only resolved names have a row. Unresolved: package and alias specifiers, asset imports, and names whose declaration is not a stored symbol (non-function `const`s, HOC-wrapped consts such as `connect(…)(…)`, `forwardRef(…)`, `createSelector(…)`, an object literal default export). No `imports` edges are created for TypeScript. A member chain `Api.Trygdeavgift.hentX` resolves by looking up `Api` as an import of the file, then each further step as an export of the module the previous step named.
+
 ```mermaid
 flowchart TD
     subgraph "Phase 1: Symbols"
@@ -54,6 +56,7 @@ flowchart TD
         E --> F[Extract symbols]
         F --> G[Store in ci_symbols]
         F --> H[Store imports in ci_import_map]
+        F --> T[Store TS imports/exports in ci_ts_imports + ci_ts_exports]
         E --> J[Extract call expressions + inheritance]
         J --> P[Store in ci_call_sites + ci_inheritance_refs]
     end
@@ -61,6 +64,8 @@ flowchart TD
     subgraph "Phase 2: Edges (whole repo)"
         G --> I[Resolve imports → edges]
         H --> I
+        T --> U[Rebuild ci_ts_bindings]
+        U --> K
         P --> K[Rebuild inheritance edges]
         K --> R[Rebuild overrides edges]
         R --> L[Rebuild call edges]
@@ -81,6 +86,10 @@ erDiagram
     ci_repos ||--o{ ci_files : contains
     ci_files ||--o{ ci_symbols : defines
     ci_files ||--o{ ci_import_map : imports
+    ci_files ||--o{ ci_ts_imports : imports
+    ci_files ||--o{ ci_ts_exports : exports
+    ci_files ||--o{ ci_ts_bindings : binds
+    ci_symbols ||--o{ ci_ts_bindings : target
     ci_files ||--o{ ci_call_sites : contains
     ci_files ||--o{ ci_inheritance_refs : contains
     ci_symbols ||--o{ ci_call_sites : calls_from
@@ -172,6 +181,34 @@ erDiagram
         uuid repo_id FK
         uuid class_id FK
         uuid ancestor_id FK
+    }
+
+    ci_ts_imports {
+        uuid id PK
+        uuid file_id FK
+        text local_name
+        text imported_name
+        text specifier
+        int line
+    }
+
+    ci_ts_exports {
+        uuid id PK
+        uuid file_id FK
+        text exported_name
+        text local_name
+        text specifier
+        text imported_name
+        bool wrapped
+        int line
+    }
+
+    ci_ts_bindings {
+        uuid file_id FK
+        text role
+        text name
+        uuid target_symbol_id FK
+        uuid target_file_id FK
     }
 ```
 
@@ -521,7 +558,7 @@ src/
 │   ├── parser.ts             Tree-sitter WASM setup
 │   ├── symbol-extractor.ts   AST → symbols per language
 │   ├── ast-utils.ts          Shared AST helpers
-│   ├── import-resolver.ts    Resolve imports → edges
+│   ├── import-resolver.ts    Resolve imports → edges; TS imports/exports → ci_ts_bindings
 │   ├── call-graph.ts         Extract calls (receiver kind, receiver type, arg count) + inheritance
 │   └── edge-resolver.ts      Store call sites; rebuild call/inheritance edges repo-wide
 ├── search/
