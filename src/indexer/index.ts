@@ -2,7 +2,7 @@ import { walkRepo } from "./file-walker.ts";
 import { initParser, loadLanguage, parseSource, pgSafeSource, type SupportedLanguage } from "./parser.ts";
 import { extractSymbols, buildQualifiedNames, toSymbolInserts, buildParentLinks } from "./symbol-extractor.ts";
 import { extractCallGraph } from "./call-graph.ts";
-import { storeImports, resolveImports, deleteImportEdges } from "./import-resolver.ts";
+import { storeImports, resolveImports, deleteImportEdges, storeTsModule, rebuildTsBindings } from "./import-resolver.ts";
 import { storeCallGraph, rebuildEdges } from "./edge-resolver.ts";
 import { embedSymbols } from "./embedder.ts";
 import { warmupEmbeddings } from "../embeddings.ts";
@@ -21,7 +21,7 @@ import type { RepoConfig } from "../config.ts";
  * differing ci_repos.extractor_version re-extracts every file (content hashes alone don't).
  * A differing older stored version re-extracts; a newer one makes indexRepo refuse (ExtractorVersionAheadError).
  */
-export const EXTRACTOR_VERSION = 10;
+export const EXTRACTOR_VERSION = 11;
 
 /**
  * Whether a repo's stored extractor version forces a full re-extract. NULL (never gated)
@@ -205,6 +205,7 @@ export async function indexRepo(
       if (extraction.imports.length > 0) {
         await storeImports(fileId, extraction.imports);
       }
+      await storeTsModule(fileId, extraction.tsImports ?? [], extraction.tsExports ?? []);
 
       // Store call sites + inheritance refs; Phase 2 resolves them repo-wide.
       const callGraph = extractCallGraph(source, tree, file.language, extraction);
@@ -230,6 +231,16 @@ export async function indexRepo(
     totalEdges += importEdges;
     if (importEdges > 0) {
       console.log(`[yggdrasil] Resolved ${importEdges} import edges`);
+    }
+
+    // TypeScript (file, local name) → symbol or module, before the call graph reads it.
+    const tsStart = performance.now();
+    const ts = await rebuildTsBindings(repo.id);
+    if (ts.files > 0) {
+      const unresolved = Object.entries(ts.unresolved).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(", ");
+      console.log(
+        `[yggdrasil] Resolved ${ts.imports.length} TypeScript import bindings + ${ts.exports.length} exports (unresolved imports: ${unresolved || "none"}) in ${Math.round(performance.now() - tsStart)}ms`,
+      );
     }
 
     // Rebuild every calls/extends/implements edge in the repo from the stored rows:

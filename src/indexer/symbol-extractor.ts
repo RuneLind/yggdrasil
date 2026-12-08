@@ -117,10 +117,41 @@ export interface ExtractedImport {
   isWildcard: boolean;
 }
 
+/**
+ * One binding a TypeScript `import` creates: `local` names it in the importing file;
+ * `imported` is the name in the target module (`default`, a named export, or `*` for a
+ * namespace import); `specifier` is the module string as written.
+ */
+export interface TsImport {
+  local: string;
+  imported: string;
+  specifier: string;
+  line: number;
+}
+
+/**
+ * One name a TypeScript module exports (`exported`; null for `export * from`). It is
+ * either a binding of the file (`local`: a declaration, `export { X }`, `export default X`,
+ * or `X` in a default export `hoc(X)` / `hoc(…)(X)`, then `wrapped`), or a name of another
+ * module (`specifier` + `imported`, `*` for `export * as X from`). Both null for an
+ * anonymous default export.
+ */
+export interface TsExport {
+  exported: string | null;
+  local: string | null;
+  specifier: string | null;
+  imported: string | null;
+  wrapped: boolean;
+  line: number;
+}
+
 export interface ExtractionResult {
   packageName: string | null;
   symbols: ExtractedSymbol[];
   imports: ExtractedImport[];
+  /** TypeScript/JavaScript files only; empty for Java and Kotlin. */
+  tsImports?: TsImport[];
+  tsExports?: TsExport[];
 }
 
 /**
@@ -249,7 +280,109 @@ export function extractSymbols(
     if (scope.companion) symbols[i].isStatic = true;
   }
 
-  return { packageName, symbols, imports };
+  const ts = lang === "typescript" || lang === "tsx" ? tsModuleBindings(tree!.rootNode, source) : { imports: [], exports: [] };
+  return { packageName, symbols, imports, tsImports: ts.imports, tsExports: ts.exports };
+}
+
+/** The string inside a `source:` node (`"./x"` → `./x`). */
+function stringValue(node: SyntaxNode | null, source: string): string | null {
+  if (node?.type !== "string") return null;
+  const fragment = findNamedChild(node, "string_fragment");
+  return fragment ? nodeText(fragment, source) : "";
+}
+
+/** The declared names of an exported declaration: one, or each plain identifier of a `const a = …, b = …`. */
+function declaredNames(decl: SyntaxNode, source: string): string[] {
+  if (decl.type === "lexical_declaration" || decl.type === "variable_declaration") {
+    return decl.namedChildren
+      .filter((c): c is SyntaxNode => c?.type === "variable_declarator")
+      .map((d) => d.childForFieldName("name"))
+      .filter((n): n is SyntaxNode => n?.type === "identifier")
+      .map((n) => nodeText(n, source));
+  }
+  const name = decl.childForFieldName("name");
+  return name && (name.type === "identifier" || name.type === "type_identifier") ? [nodeText(name, source)] : [];
+}
+
+/** `X` in a default export `hoc(X)`, `hoc(…)(X)` or `a(b(X))`: a call with one identifier argument, unwrapped. */
+function hocWrapped(value: SyntaxNode, source: string, depth = 0): string | null {
+  if (value.type !== "call_expression" || depth > 4) return null;
+  const args = value.childForFieldName("arguments")?.namedChildren.filter((c): c is SyntaxNode => c !== null && c.type !== "comment") ?? [];
+  if (args.length !== 1) return null;
+  if (args[0].type === "identifier") return nodeText(args[0], source);
+  return hocWrapped(args[0], source, depth + 1);
+}
+
+/**
+ * Every import binding and export of a TypeScript/JavaScript module, read from its
+ * top-level statements. Side-effect imports, `import x = require()`, `export =` and
+ * imports/exports inside `declare module` blocks are not read.
+ */
+export function tsModuleBindings(root: SyntaxNode, source: string): { imports: TsImport[]; exports: TsExport[] } {
+  const imports: TsImport[] = [];
+  const exports: TsExport[] = [];
+  for (const stmt of root.namedChildren) {
+    if (!stmt) continue;
+    const line = stmt.startPosition.row + 1;
+    const specifier = stringValue(stmt.childForFieldName("source"), source);
+    if (stmt.type === "import_statement") {
+      const clause = findNamedChild(stmt, "import_clause");
+      if (!clause || specifier === null) continue;
+      for (const part of clause.namedChildren) {
+        if (part?.type === "identifier") {
+          imports.push({ local: nodeText(part, source), imported: "default", specifier, line });
+        } else if (part?.type === "namespace_import") {
+          const id = findNamedChild(part, "identifier");
+          if (id) imports.push({ local: nodeText(id, source), imported: "*", specifier, line });
+        } else if (part?.type === "named_imports") {
+          for (const spec of part.namedChildren) {
+            if (spec?.type !== "import_specifier") continue;
+            const name = spec.childForFieldName("name");
+            const alias = spec.childForFieldName("alias");
+            if (!name) continue;
+            const imported = name.type === "string" ? stringValue(name, source) ?? "" : nodeText(name, source);
+            imports.push({ local: nodeText(alias ?? name, source), imported, specifier, line });
+          }
+        }
+      }
+      continue;
+    }
+    if (stmt.type !== "export_statement") continue;
+    const isDefault = stmt.children.some((c) => c?.type === "default");
+    const declaration = stmt.childForFieldName("declaration");
+    const value = stmt.childForFieldName("value");
+    const clause = findNamedChild(stmt, "export_clause");
+    const namespace = findNamedChild(stmt, "namespace_export");
+    const base = { local: null, specifier: null, imported: null, wrapped: false, line };
+    if (declaration) {
+      const names = declaredNames(declaration, source);
+      if (isDefault) exports.push({ ...base, exported: "default", local: names[0] ?? null });
+      else for (const name of names) exports.push({ ...base, exported: name, local: name });
+    } else if (isDefault && value) {
+      if (value.type === "identifier") exports.push({ ...base, exported: "default", local: nodeText(value, source) });
+      else {
+        const wrapped = hocWrapped(value, source);
+        exports.push({ ...base, exported: "default", local: wrapped, wrapped: wrapped !== null });
+      }
+    } else if (clause) {
+      for (const spec of clause.namedChildren) {
+        if (spec?.type !== "export_specifier") continue;
+        const nameNode = spec.childForFieldName("name");
+        const aliasNode = spec.childForFieldName("alias");
+        if (!nameNode) continue;
+        const name = nameNode.type === "string" ? stringValue(nameNode, source) ?? "" : nodeText(nameNode, source);
+        const exported = aliasNode ? (aliasNode.type === "string" ? stringValue(aliasNode, source) ?? "" : nodeText(aliasNode, source)) : name;
+        if (specifier !== null) exports.push({ ...base, exported, specifier, imported: name });
+        else exports.push({ ...base, exported, local: name });
+      }
+    } else if (namespace && specifier !== null) {
+      const id = findNamedChild(namespace, "identifier") ?? findNamedChild(namespace, "string");
+      if (id) exports.push({ ...base, exported: id.type === "string" ? stringValue(id, source) ?? "" : nodeText(id, source), specifier, imported: "*" });
+    } else if (specifier !== null && stmt.children.some((c) => c?.type === "*")) {
+      exports.push({ ...base, exported: null, specifier, imported: "*" });
+    }
+  }
+  return { imports, exports };
 }
 
 /**
