@@ -1,5 +1,5 @@
-import { describe, test, expect, spyOn } from "bun:test";
-import { extractCallGraph } from "../src/indexer/call-graph.ts";
+import { describe, test, expect, spyOn, beforeAll } from "bun:test";
+import { extractCallGraph, resetMissingExtractorWarnings } from "../src/indexer/call-graph.ts";
 
 /**
  * Rank 12: a language declared SupportedLanguage but missing a call extractor used to
@@ -11,10 +11,12 @@ import { extractCallGraph } from "../src/indexer/call-graph.ts";
  * review follow-up #18) — that's the path exercised here. The early return happens
  * before the tree is touched, so a stub tree is fine.
  *
- * NOTE: this is the only test that drives extractCallGraph, so the per-language
- * warn-once dedup set starts empty here.
+ * Integration files that index TypeScript fixtures in the same process also drive it, so
+ * the warn-once dedup set is cleared first.
  */
 describe("extractCallGraph language dispatch", () => {
+  beforeAll(() => resetMissingExtractorWarnings());
+
   test("language without an extractor → empty graph, warns exactly once", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {

@@ -1,7 +1,11 @@
 /**
  * Score yggdrasil's incoming-call resolution against an IntelliJ oracle fixture.
  *
- *   bun run eval:callers [fixture.json]     (default: eval/fixtures/melosys-api-callers.json)
+ *   bun run eval:callers [fixture.json] [--repo <name>]
+ *       (default fixture: eval/fixtures/melosys-api-callers.json)
+ *
+ * `--repo` (or YGGDRASIL_EVAL_REPO) scores against that indexed repo instead of the
+ * fixture's `repo`, e.g. a throwaway index of the same commit.
  *
  * The fixture is captured with IntelliJ's `analyze_calls` (INCOMING_CALLS, depth 1);
  * see README "Evaluating call resolution". Per symbol, the primary column scores the
@@ -19,7 +23,7 @@ import { sql, closeDb } from "../src/db/connection.ts";
 import { getRepo } from "../src/db/repos.ts";
 import { findSymbolByQualifiedName } from "../src/db/symbols.ts";
 import { analyzeImpactBySymbolId } from "../src/search/impact.ts";
-import { intellijMethodName, intellijParamCount, intellijParamTypes, declaredParamCount, paramTypesMatch } from "./eval-callers-parse.ts";
+import { parseEvalArgs, intellijMethodName, intellijParamCount, intellijParamTypes, declaredParamCount, paramTypesMatch } from "./eval-callers-parse.ts";
 
 interface FixtureCaller {
   signature: string;
@@ -67,7 +71,8 @@ function split(keys: Set<string>): { prod: Set<string>; all: Set<string> } {
 }
 
 async function main() {
-  const fixturePath = process.argv[2] ?? DEFAULT_FIXTURE;
+  const args = parseEvalArgs(process.argv.slice(2), DEFAULT_FIXTURE);
+  const fixturePath = args.fixturePath;
   const file = Bun.file(fixturePath);
   if (!(await file.exists())) {
     console.log(`No fixture at ${fixturePath}.`);
@@ -75,10 +80,11 @@ async function main() {
     return;
   }
   const fixture = (await file.json()) as Fixture;
+  const repoName = args.repo ?? fixture.repo;
 
-  const repo = await getRepo(fixture.repo);
+  const repo = await getRepo(repoName);
   if (!repo) {
-    console.error(`Repo "${fixture.repo}" is not indexed. Run \`bun run index <path>\` first.`);
+    console.error(`Repo "${repoName}" is not indexed. Run \`bun run index <path>\` first.`);
     process.exitCode = 1;
     return;
   }
@@ -117,7 +123,7 @@ async function main() {
 
     // Resolve to yggdrasil symbol ids: narrow an overload set by file, by parameter
     // count, then by parameter types; if that still leaves several, score their union.
-    let candidates = await findSymbolByQualifiedName(fs.qualified_name, fixture.repo);
+    let candidates = await findSymbolByQualifiedName(fs.qualified_name, repoName);
     if (fs.file && candidates.some((c) => c.file_path === fs.file)) {
       candidates = candidates.filter((c) => c.file_path === fs.file);
     } else if (fs.file && candidates.length > 0) {

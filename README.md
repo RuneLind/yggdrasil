@@ -8,7 +8,7 @@ Named after the Norse world tree connecting all realms — companion to [Muninn]
 
 Given a multi-repo codebase, Yggdrasil:
 
-1. Parses every source file into an AST (Java, Kotlin, TypeScript)
+1. Parses every source file into an AST (Java, Kotlin, TypeScript; `.js`/`.jsx` parse as TSX)
 2. Extracts all symbols (classes, methods, interfaces, etc.) with their signatures
 3. Resolves imports and builds a call graph between symbols
 4. Generates embeddings for semantic search
@@ -41,6 +41,8 @@ bun run dev                           # …or in watch mode (auto-reload on edit
 ## Architecture
 
 ### Indexing pipeline
+
+**TypeScript names.** A top-level TypeScript (or `.js`/`.jsx`) symbol's `package_name` is its module: the file path from the repo root, extension stripped, every other `.` replaced by `_` (`src/hooks/useCallbackState`, `src/x/foo_test`). Its qualified name is `<module>.<name>` (`src/hooks/useCallbackState.useAsyncCallbackState`), and a class member's is `<module>.<Class>.<member>`. Top-level `const`/`let`/`var` bound to an arrow function or function expression is stored as kind `function`, a class field bound to one as kind `method`; arrows inside a function are not symbols. TypeScript has no call graph yet.
 
 ```mermaid
 flowchart TD
@@ -216,7 +218,7 @@ The server exposes 10 tools over streamable HTTP on port 9130:
 | Tool | Description | Example use |
 |------|-------------|-------------|
 | `search` | Hybrid search (FTS + semantic + name match via RRF). A result from a github.com repo carries `commit` and `github_url` (the commit its lines were indexed from). Optional `trace` arg attaches a trace pointer URL — see [Tracing](#tracing). | "Find code related to payment processing" |
-| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`). The symbol and each neighbour from a github.com repo carry `commit` and `github_url`. | "What calls this method? What does it extend?" |
+| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`). The symbol and each neighbour from a github.com repo carry `commit` and `github_url`. When no symbol has exactly the given qualified name, it falls back to the symbols whose qualified name ends with it at a `.` or `/`, else (none) to those whose name is its last `.`-segment, within `repo` when given: one suffix match, or one name match for a query without a `.`, returns that symbol's context; otherwise `{ candidates, total, note }` lists at most 10 (`qualified_name`, `kind`, `file`, `lines`, link), by repo, path and line, with no context. `impact` stays on exact match. | "What calls this method? What does it extend?" |
 | `impact` | Blast radius — what breaks if this symbol changes? Each result is tagged with an `archetype` (controller/service/mapper/dto/entity/repository/test/…) so an agent can filter the noise with `archetype_exclude`, and carries the `edge_kind` and `resolution` (`local`/`static`/`typed`/`chain`/`super`, `null` for other kinds) of the edge that reached it. Dispatch: `impact(FooImpl.bar)` also lists the callers of every `Foo.bar` it overrides, as `calls` with `via` naming `Foo.bar`; `impact(Foo.bar)` lists each implementation once with `edge_kind` `overrides`, then its callers. A dispatched call is kept only when the method's class (or a subclass of it) can be the call's receiver type, `super` calls never dispatch, and the changed symbol never lists itself. Optional `trace` arg. | "If I change Behandling, what's affected? (excluding tests and controllers)" |
 | `detect_changes` | Map a git diff to changed symbols and the callers of each (archetype, `edge_kind` and `resolution` per entry; calls/overrides sort above imports). See [detect_changes](#detect_changes). Optional `trace` arg. | "Who calls what this PR changes?" |
 | `analyze_ticket` | One round-trip orchestration over `search` → `symbol_context` → `impact` per top candidate. Returns ticket → top symbols + caller/callee/inheritance + blast radius (archetype-tagged) + affected tests. `callers` holds the direct callers, then the callers that reach the symbol by dispatch, with `via`. | "Analyze this Jira ticket and tell me what to touch" |
@@ -413,7 +415,7 @@ Tested on the Melosys multi-repo stack:
 
 ### Evaluating call resolution
 
-`bun run eval:callers [fixture.json]` scores incoming callers against an IntelliJ oracle. The default fixture is `eval/fixtures/melosys-api-callers.json`.
+`bun run eval:callers [fixture.json] [--repo <name>]` scores incoming callers against an IntelliJ oracle. The default fixture is `eval/fixtures/melosys-api-callers.json`. `--repo` (or `YGGDRASIL_EVAL_REPO`) scores an indexed repo of another name than the fixture's `repo`, such as a throwaway index of the same commit.
 
 1. To capture the fixture, open the repo in IntelliJ and use an agent with the JetBrains MCP. For each eval method, call `analyze_calls` with `INCOMING_CALLS` and `depth: 1`, and write the result as JSON:
 

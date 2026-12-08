@@ -38,7 +38,7 @@ for (let i = 0; i < Math.min(tree.rootNode.childCount, 20); i++) {
 console.log(`\n=== Symbol extraction ===\n`);
 
 try {
-  const result = extractSymbols(source, tree, lang, language);
+  const result = extractSymbols(source, tree, lang, language, filePath);
   console.log(`Package: ${result.packageName}`);
   console.log(`Imports: ${result.imports.length}`);
   for (const imp of result.imports.slice(0, 10)) {

@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { countParams, declaredParamCount, intellijMethodName, intellijParamCount, intellijParamTypes, paramTypesMatch } from "../scripts/eval-callers-parse.ts";
+import { countParams, declaredParamCount, intellijMethodName, intellijParamCount, intellijParamTypes, paramTypesMatch, parseEvalArgs } from "../scripts/eval-callers-parse.ts";
 
 const strip = (s: string) => s.replace(/`/g, "");
 
@@ -74,5 +74,20 @@ describe("paramTypesMatch", () => {
     expect(paramTypesMatch(["long", "String"], ["long", null])).toBe(true);
     expect(paramTypesMatch(["long", "String"], ["long", "int"])).toBe(false);
     expect(paramTypesMatch(["long"], ["long", null])).toBe(false);
+  });
+});
+
+describe("parseEvalArgs", () => {
+  const D = "eval/fixtures/default.json";
+  test("fixture and --repo in either order; the env names the repo when no flag does", () => {
+    expect(parseEvalArgs([], D, {})).toEqual({ fixturePath: D, repo: null });
+    expect(parseEvalArgs(["f.json", "--repo", "mapi-x"], D, {})).toEqual({ fixturePath: "f.json", repo: "mapi-x" });
+    expect(parseEvalArgs(["--repo=mapi-x"], D, {})).toEqual({ fixturePath: D, repo: "mapi-x" });
+    expect(parseEvalArgs([], D, { YGGDRASIL_EVAL_REPO: "from-env" })).toEqual({ fixturePath: D, repo: "from-env" });
+    expect(parseEvalArgs(["--repo", "flag"], D, { YGGDRASIL_EVAL_REPO: "from-env" }).repo).toBe("flag");
+  });
+
+  test("--repo without a name is refused", () => {
+    expect(() => parseEvalArgs(["--repo"], D, {})).toThrow("--repo needs a repo name");
   });
 });

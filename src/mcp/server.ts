@@ -9,7 +9,7 @@ import { analyzeImpact } from "../search/impact.ts";
 import { ARCHETYPES } from "../search/archetype.ts";
 import { detectChanges, DetectChangesError } from "../search/detect-changes.ts";
 import { analyzeTicket } from "../search/analyze-ticket.ts";
-import { findSymbolByQualifiedName, getSymbolsByFile } from "../db/symbols.ts";
+import { findSymbolByQualifiedName, findSymbolsByShortName, getSymbolsByFile, type CiSymbol } from "../db/symbols.ts";
 import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
 import { edgeBuckets } from "../search/symbol-context.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
@@ -243,6 +243,64 @@ function textResponse(text: string) {
   return { content: [{ type: "text" as const, text }] };
 }
 
+const SHORT_NAME_NOTE = "several symbols match; call symbol_context again with one qualified_name";
+
+/**
+ * symbol_context: the symbol with exactly `qualified_name` (the first of several), else
+ * the short-name fallback (findSymbolsByShortName): one suffix match, or one name match
+ * for a query without a `.`, answers with its context; several answer with candidates
+ * and no context, so a short name never silently picks one.
+ */
+export async function symbolContextTool(args: { qualified_name: string; repo?: string }) {
+  const { qualified_name, repo } = args;
+  let target: (CiSymbol & { file_path: string; repo_name: string }) | undefined =
+    (await findSymbolByQualifiedName(qualified_name, repo))[0];
+  if (!target) {
+    const short = await findSymbolsByShortName(qualified_name, repo);
+    if (!short) return textResponse(`No symbol found matching: ${qualified_name}`);
+    const single = short.total === 1 && (short.matchedBy === "suffix" || !qualified_name.includes("."));
+    if (single) target = short.symbols[0];
+    else {
+      const linked = await attachLinks(short.symbols);
+      return jsonResponse({
+        candidates: linked.map((c) => ({
+          qualified_name: c.qualified_name,
+          kind: c.kind,
+          file: `${c.repo_name}/${c.file_path}`,
+          lines: `${c.start_line}-${c.end_line}`,
+          ...(c.github_url ? { commit: c.commit, github_url: c.github_url } : {}),
+        })),
+        total: short.total,
+        note: SHORT_NAME_NOTE,
+      });
+    }
+  }
+
+  const [incoming, outgoing] = await Promise.all([
+    getIncomingEdges(target.id),
+    getOutgoingEdges(target.id),
+  ]);
+
+  const [linked] = await attachLinks([target]);
+  const buckets = edgeBuckets(incoming, outgoing);
+  const linkedBuckets = Object.fromEntries(
+    await Promise.all(Object.entries(buckets).map(async ([k, v]) => [k, await attachLinks(v)] as const)),
+  );
+  return jsonResponse({
+    symbol: {
+      name: target.name,
+      qualified_name: target.qualified_name,
+      kind: target.kind,
+      file: `${target.repo_name}/${target.file_path}`,
+      lines: `${target.start_line}-${target.end_line}`,
+      signature: target.signature,
+      visibility: target.visibility,
+      ...(linked.github_url ? { commit: linked.commit, github_url: linked.github_url } : {}),
+    },
+    ...linkedBuckets,
+  });
+}
+
 function createServer(): McpServer {
 const server = new McpServer({
   name: "yggdrasil",
@@ -271,42 +329,15 @@ server.tool(
 server.tool(
   "symbol_context",
   "Get full context for a symbol: callers, callees, inheritance, overrides (ancestor methods it overrides) and overridden_by (its implementations), file location. " +
+    "Pass a qualified name (a TypeScript one is `<file path without extension>.<name>`, e.g. `src/hooks/useFoo.useFoo`). " +
+    "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment: " +
+    "one such match (a name match only for a name without a `.`) returns that symbol's context; several return JSON `candidates` (at most 10, with `total`) and no context — call again with one candidate's qualified_name. " +
     "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
   {
-    qualified_name: z.string().describe("Fully qualified symbol name (or partial — will match)"),
+    qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),
     repo: z.string().optional().describe("Filter to a specific repository"),
   },
-  async ({ qualified_name, repo }) => {
-    const symbols = await findSymbolByQualifiedName(qualified_name, repo);
-    if (symbols.length === 0) {
-      return textResponse(`No symbol found matching: ${qualified_name}`);
-    }
-
-    const target = symbols[0];
-    const [incoming, outgoing] = await Promise.all([
-      getIncomingEdges(target.id),
-      getOutgoingEdges(target.id),
-    ]);
-
-    const [linked] = await attachLinks([target]);
-    const buckets = edgeBuckets(incoming, outgoing);
-    const linkedBuckets = Object.fromEntries(
-      await Promise.all(Object.entries(buckets).map(async ([k, v]) => [k, await attachLinks(v)] as const)),
-    );
-    return jsonResponse({
-      symbol: {
-        name: target.name,
-        qualified_name: target.qualified_name,
-        kind: target.kind,
-        file: `${target.repo_name}/${target.file_path}`,
-        lines: `${target.start_line}-${target.end_line}`,
-        signature: target.signature,
-        visibility: target.visibility,
-        ...(linked.github_url ? { commit: linked.commit, github_url: linked.github_url } : {}),
-      },
-      ...linkedBuckets,
-    });
-  },
+  async ({ qualified_name, repo }) => symbolContextTool({ qualified_name, repo }),
 );
 
 server.tool(

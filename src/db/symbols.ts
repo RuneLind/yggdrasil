@@ -184,6 +184,49 @@ export async function findSymbolByQualifiedName(
   `;
 }
 
+export interface ShortNameMatches {
+  /** `suffix`: the qualified name ends with the query; `name`: the query's last segment is the name. */
+  matchedBy: "suffix" | "name";
+  /** All matches, before the limit. */
+  total: number;
+  symbols: (CiSymbol & { file_path: string; repo_name: string })[];
+}
+
+/**
+ * symbol_context's fallback after an exact qualified-name miss. First the symbols whose
+ * qualified_name ends with the whole query at a `.` or `/` boundary; only when none do,
+ * those whose name is the query's last `.`-segment. At most `limit`, `repoName`'s first,
+ * then by repo, path and line. Null when neither matches.
+ */
+export async function findSymbolsByShortName(
+  query: string,
+  repoName?: string,
+  limit = 10,
+): Promise<ShortNameMatches | null> {
+  const repoFilter = repoName ? sql`AND r.name = ${repoName}` : sql``;
+  const lastSegment = query.slice(query.lastIndexOf(".") + 1);
+  const run = (match: ReturnType<typeof sql>) => sql<(CiSymbol & { file_path: string; repo_name: string; total: number })[]>`
+    SELECT s.id, s.file_id, s.name, s.qualified_name, s.kind, s.parent_id,
+           s.start_line, s.end_line, s.signature, s.doc_comment, s.visibility, s.is_static,
+           f.path AS file_path, r.name AS repo_name, (count(*) OVER ())::int AS total
+    FROM ci_symbols s
+    JOIN ci_files f ON f.id = s.file_id
+    JOIN ci_repos r ON r.id = f.repo_id
+    WHERE ${match}
+    ${repoFilter}
+    ORDER BY r.name = ${repoName ?? null} DESC NULLS LAST, r.name, f.path, s.start_line, s.id
+    LIMIT ${limit}
+  `;
+  const strip = (rows: (CiSymbol & { file_path: string; repo_name: string; total: number })[]) =>
+    rows.map(({ total: _, ...row }) => row);
+  const suffix = await run(sql`right(s.qualified_name, ${query.length + 1}) IN (${"." + query}, ${"/" + query})`);
+  if (suffix.length > 0) return { matchedBy: "suffix", total: suffix[0].total, symbols: strip(suffix) };
+  if (!lastSegment) return null;
+  const byName = await run(sql`s.name = ${lastSegment}`);
+  if (byName.length > 0) return { matchedBy: "name", total: byName[0].total, symbols: strip(byName) };
+  return null;
+}
+
 /** Resolve a symbol by its DB id, with file_path + repo_name joined in.
  *  Lets callers that already hold a concrete id (search candidates) avoid a
  *  lossy re-resolution by qualified_name.

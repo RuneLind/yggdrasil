@@ -25,7 +25,7 @@ export async function extract(lang: Lang, source: string, filePath: string): Pro
   const language = await loadLanguage(lang);
   const tree = parseSource(source, language)!;
   try {
-    const result = extractSymbols(source, tree, lang, language);
+    const result = extractSymbols(source, tree, lang, language, filePath);
     const names = buildQualifiedNames(result);
     return result.symbols.map((s, i) => ({
       id: String(i),

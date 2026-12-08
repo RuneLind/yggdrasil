@@ -121,3 +121,22 @@ export function paramTypesMatch(want: (string | null)[], have: (string | null)[]
   if (!have || have.length !== want.length) return false;
   return want.every((w, i) => w === null || have[i] === null || w === have[i]);
 }
+
+/** `[fixture] [--repo <name>]` in any order; YGGDRASIL_EVAL_REPO when no --repo. */
+export function parseEvalArgs(
+  argv: string[],
+  defaultFixture: string,
+  env: Record<string, string | undefined> = process.env,
+): { fixturePath: string; repo: string | null } {
+  let fixturePath: string | null = null;
+  let repo: string | null = env.YGGDRASIL_EVAL_REPO || null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--repo") {
+      const name = argv[++i];
+      if (!name) throw new Error("--repo needs a repo name");
+      repo = name;
+    } else if (argv[i].startsWith("--repo=")) repo = argv[i].slice("--repo=".length);
+    else fixturePath ??= argv[i];
+  }
+  return { fixturePath: fixturePath ?? defaultFixture, repo };
+}

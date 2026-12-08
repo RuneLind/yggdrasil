@@ -28,7 +28,10 @@ export const ARCHETYPES = [
 
 export type Archetype = (typeof ARCHETYPES)[number];
 
-const EXT_RE = /\.(java|kt|ts|tsx)$/;
+const EXT_RE = /\.(java|kt|ts|tsx|js|jsx)$/;
+
+/** `foo.test.ts`, `foo.spec.jsx`. */
+const TEST_FILE_RE = /\.(test|spec)\.[^/]+$/;
 
 const TEST_PATH_RE = /\/(test|tests|testFixtures|__tests__)\//i;
 
@@ -93,7 +96,7 @@ export function classifyArchetype(input: {
 }): Archetype {
   const { file_path, qualified_name, name, kind } = input;
 
-  if (TEST_PATH_RE.test(file_path)) return "test";
+  if (TEST_PATH_RE.test(file_path) || TEST_FILE_RE.test(file_path)) return "test";
 
   const segments = qualified_name.split(".");
   const lastSeg = segments[segments.length - 1] ?? "";
