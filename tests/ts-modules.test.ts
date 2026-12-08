@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { initParser, loadLanguage, parseSource } from "../src/indexer/parser.ts";
 import { tsModuleBindings } from "../src/indexer/symbol-extractor.ts";
-import { resolveRelativeSpecifier, resolveTsModules, MAX_REEXPORT_HOPS } from "../src/indexer/import-resolver.ts";
+import { resolveRelativeSpecifier, resolveTsModules, MAX_REEXPORT_HOPS, type TsResolveInput } from "../src/indexer/import-resolver.ts";
 
 async function bindingsOf(source: string) {
   await initParser();
@@ -66,6 +66,20 @@ describe("resolveRelativeSpecifier", () => {
     expect(resolveRelativeSpecifier("src/m.ts", "./x", files)).toBe("src/x.ts");
     expect(resolveRelativeSpecifier("src/m.ts", "./e.js", files)).toBe("src/e.ts");
   });
+  test("a trailing slash, '.', './', '..' and '../' name only a directory index", () => {
+    const both = new Set(["src/foo.ts", "src/foo/index.ts", "src.ts", "src/index.ts", "src/a.ts"]);
+    expect(resolveRelativeSpecifier("src/m.ts", "./foo/", both)).toBe("src/foo/index.ts");
+    expect(resolveRelativeSpecifier("src/m.ts", ".", both)).toBe("src/index.ts");
+    expect(resolveRelativeSpecifier("src/m.ts", "./", both)).toBe("src/index.ts");
+    expect(resolveRelativeSpecifier("src/a/m.ts", "..", both)).toBe("src/index.ts");
+    expect(resolveRelativeSpecifier("src/a/m.ts", "../", both)).toBe("src/index.ts");
+    const filesOnly = new Set(["src/foo.ts", "src.ts"]);
+    expect(resolveRelativeSpecifier("src/m.ts", "./foo/", filesOnly)).toBeNull();
+    expect(resolveRelativeSpecifier("src/m.ts", ".", filesOnly)).toBeNull();
+    expect(resolveRelativeSpecifier("src/m.ts", "./", filesOnly)).toBeNull();
+    expect(resolveRelativeSpecifier("src/a/m.ts", "..", filesOnly)).toBeNull();
+    expect(resolveRelativeSpecifier("src/a/m.ts", "../", filesOnly)).toBeNull();
+  });
   test("packages, paths above the root and missing files are null", () => {
     expect(resolveRelativeSpecifier("src/m.ts", "react", files)).toBeNull();
     expect(resolveRelativeSpecifier("src/m.ts", "../../a", files)).toBeNull();
@@ -87,7 +101,7 @@ describe("resolveTsModules", () => {
         files: [...files, { id: "user", path: "user.ts" }],
         imports: [{ fileId: "user", local: "x", imported: "x", specifier: "./m0" }],
         exports,
-        symbols: [{ fileId: `f${n}`, id: "sym", name: "x", kind: "function" }],
+        symbols: [{ fileId: `f${n}`, id: "sym", name: "x", kind: "function", line: 1 }],
       });
     };
     expect(chain(MAX_REEXPORT_HOPS).imports).toEqual([{ fileId: "user", name: "x", target: { symbolId: "sym" } }]);
@@ -114,7 +128,7 @@ describe("resolveTsModules", () => {
         { fileId: "u", local: "C", imported: "default", specifier: "./c" },
       ],
       exports: [exp("c", "default", { local: "Imported", wrapped: true }), exp("d", "default", { local: "D" })],
-      symbols: [{ fileId: "d", id: "D", name: "D", kind: "function" }],
+      symbols: [{ fileId: "d", id: "D", name: "D", kind: "function", line: 1 }],
     });
     expect(r.imports.find((i) => i.name === "C")).toBeUndefined();
   });
@@ -124,8 +138,88 @@ describe("resolveTsModules", () => {
       files: [{ id: "a", path: "a.ts" }, { id: "u", path: "u.ts" }],
       imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./a" }],
       exports: [exp("a", "X", { local: "X" })],
-      symbols: [{ fileId: "a", id: "0-type", name: "X", kind: "interface" }, { fileId: "a", id: "1-fn", name: "X", kind: "function" }],
+      symbols: [{ fileId: "a", id: "0-type", name: "X", kind: "interface", line: 1 }, { fileId: "a", id: "1-fn", name: "X", kind: "function", line: 2 }],
     });
     expect(r.imports[0].target).toEqual({ symbolId: "1-fn" });
+  });
+
+  // A barrel `b.ts` with `export * from "./s1"; export * from "./s2";` and an importer `u.ts`.
+  const barrel = (s1: { exports: ReturnType<typeof exp>[]; symbols: TsResolveInput["symbols"] }, s2: typeof s1, extra: ReturnType<typeof exp>[] = []) =>
+    resolveTsModules({
+      files: [{ id: "b", path: "b.ts" }, { id: "s1", path: "s1.ts" }, { id: "s2", path: "s2.ts" }, { id: "c", path: "c.ts" }, { id: "u", path: "u.ts" }],
+      imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./b" }],
+      exports: [exp("b", null, { specifier: "./s1", imported: "*" }), exp("b", null, { specifier: "./s2", imported: "*" }), ...extra, ...s1.exports, ...s2.exports],
+      symbols: [...s1.symbols, ...s2.symbols],
+    });
+  const fnX = (fileId: string) => ({ exports: [exp(fileId, "X", { local: "X" })], symbols: [{ fileId, id: `${fileId}-X`, name: "X", kind: "function", line: 1 }] });
+
+  test("a name two export * sources both export is ambiguous: neither imported nor re-exported", () => {
+    const r = barrel(fnX("s1"), fnX("s2"));
+    expect(r.imports).toEqual([]);
+    expect(r.unresolved.ambiguous).toBe(1);
+    expect(r.exports.filter((e) => e.fileId === "b")).toEqual([]);
+  });
+
+  test("an export * source that exports the name without a stored symbol still provides it", () => {
+    const constX = { exports: [exp("s1", "X", { local: "X" })], symbols: [] };
+    const both = barrel(constX, fnX("s2"));
+    expect(both.imports).toEqual([]);
+    expect(both.unresolved.ambiguous).toBe(1);
+    const only = barrel(constX, { exports: [], symbols: [{ fileId: "s2", id: "s2-X", name: "X", kind: "function", line: 1 }] });
+    expect(only.imports).toEqual([]);
+    expect(only.unresolved["no-symbol"]).toBe(1);
+  });
+
+  test("two export * sources re-exporting the same binding are not ambiguous", () => {
+    const viaC = (fileId: string) => ({ exports: [exp(fileId, "X", { specifier: "./c", imported: "X" })], symbols: [] });
+    const withC = resolveTsModules({
+      files: [{ id: "b", path: "b.ts" }, { id: "s1", path: "s1.ts" }, { id: "s2", path: "s2.ts" }, { id: "c", path: "c.ts" }, { id: "u", path: "u.ts" }],
+      imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./b" }],
+      exports: [exp("b", null, { specifier: "./s1", imported: "*" }), exp("b", null, { specifier: "./s2", imported: "*" }),
+        exp("c", "X", { local: "X" }), ...viaC("s1").exports, ...viaC("s2").exports],
+      symbols: [{ fileId: "c", id: "c-X", name: "X", kind: "function", line: 1 }],
+    });
+    expect(withC.imports).toEqual([{ fileId: "u", name: "X", target: { symbolId: "c-X" } }]);
+    expect(withC.unresolved.ambiguous).toBe(0);
+  });
+
+  test("a local export wins over export * sources; ambiguity passes through a further export *", () => {
+    const local = barrel(fnX("s1"), fnX("s2"), [exp("b", "X", { local: "X" })]);
+    expect(local.imports).toEqual([]); // b's own X has no symbol: no-symbol, not s1's or s2's
+    expect(local.unresolved["no-symbol"]).toBe(1);
+    const nested = resolveTsModules({
+      files: [{ id: "b", path: "b.ts" }, { id: "s1", path: "s1.ts" }, { id: "s2", path: "s2.ts" }, { id: "top", path: "top.ts" }, { id: "s3", path: "s3.ts" }, { id: "u", path: "u.ts" }],
+      imports: [{ fileId: "u", local: "X", imported: "X", specifier: "./top" }],
+      exports: [exp("b", null, { specifier: "./s1", imported: "*" }), exp("b", null, { specifier: "./s2", imported: "*" }),
+        exp("top", null, { specifier: "./b", imported: "*" }), exp("top", null, { specifier: "./s3", imported: "*" }),
+        ...fnX("s1").exports, ...fnX("s2").exports, ...fnX("s3").exports],
+      symbols: [...fnX("s1").symbols, ...fnX("s2").symbols, ...fnX("s3").symbols],
+    });
+    expect(nested.imports).toEqual([]);
+    expect(nested.unresolved.ambiguous).toBe(1);
+  });
+
+  test("a member kind (a parentless abstract-class method) is never a bind target", () => {
+    const run = (symbols: TsResolveInput["symbols"]) => resolveTsModules({
+      files: [{ id: "a", path: "a.ts" }, { id: "u", path: "u.ts" }],
+      imports: [{ fileId: "u", local: "foo", imported: "foo", specifier: "./a" }],
+      exports: [exp("a", "foo", { local: "foo" })],
+      symbols,
+    });
+    const withFn = run([{ fileId: "a", id: "0-method", name: "foo", kind: "method", line: 1 }, { fileId: "a", id: "1-fn", name: "foo", kind: "function", line: 3 }]);
+    expect(withFn.imports).toEqual([{ fileId: "u", name: "foo", target: { symbolId: "1-fn" } }]);
+    const methodOnly = run([{ fileId: "a", id: "0-method", name: "foo", kind: "method", line: 1 }]);
+    expect(methodOnly.imports).toEqual([]);
+    expect(methodOnly.unresolved["no-symbol"]).toBe(1);
+  });
+
+  test("among declarations of one rank the first in the file wins, whatever the ids", () => {
+    const r = resolveTsModules({
+      files: [{ id: "a", path: "a.ts" }, { id: "u", path: "u.ts" }],
+      imports: [{ fileId: "u", local: "I", imported: "I", specifier: "./a" }],
+      exports: [exp("a", "I", { local: "I" })],
+      symbols: [{ fileId: "a", id: "z-first", name: "I", kind: "interface", line: 1 }, { fileId: "a", id: "a-second", name: "I", kind: "interface", line: 9 }],
+    });
+    expect(r.imports[0].target).toEqual({ symbolId: "z-first" });
   });
 });

@@ -155,8 +155,9 @@ const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx"];
 /**
  * A relative specifier → the indexed file it names, as `moduleResolution: bundler` does:
  * the exact file, then the path plus `.ts`, `.tsx`, `.js`, `.jsx`, then `<path>/index.*`.
- * A `.js`/`.jsx` specifier also matches the `.ts`/`.tsx` file beside it. Null for a
- * package or alias specifier, a path outside the repo, or no indexed file.
+ * A `.js`/`.jsx` specifier also matches the `.ts`/`.tsx` file beside it. A specifier that
+ * names a directory (`./foo/`, `.`, `./`, `..`, `../`) matches only its `index.*`. Null for
+ * a package or alias specifier, a path outside the repo, or no indexed file.
  */
 export function resolveRelativeSpecifier(fromPath: string, specifier: string, files: ReadonlySet<string>): string | null {
   if (!(specifier === "." || specifier === ".." || specifier.startsWith("./") || specifier.startsWith("../"))) return null;
@@ -169,8 +170,9 @@ export function resolveRelativeSpecifier(fromPath: string, specifier: string, fi
     } else parts.push(seg);
   }
   const base = parts.join("/");
-  const candidates = base === "" ? [] : [base, ...RESOLVE_EXTENSIONS.map((ext) => base + ext)];
-  const jsExt = /\.(js|jsx)$/.exec(base);
+  const dirOnly = specifier.endsWith("/") || /(^|\/)\.\.?$/.test(specifier);
+  const candidates = base === "" || dirOnly ? [] : [base, ...RESOLVE_EXTENSIONS.map((ext) => base + ext)];
+  const jsExt = dirOnly ? null : /\.(js|jsx)$/.exec(base);
   if (jsExt) {
     const stem = base.slice(0, -jsExt[0].length);
     candidates.push(stem + ".ts", stem + ".tsx");
@@ -183,14 +185,14 @@ export function resolveRelativeSpecifier(fromPath: string, specifier: string, fi
 export type TsTarget = { symbolId: string } | { fileId: string };
 
 export type TsUnresolvedReason =
-  | "package" | "file-not-found" | "no-export" | "no-symbol" | "hop-limit" | "cycle";
+  | "package" | "file-not-found" | "no-export" | "no-symbol" | "ambiguous" | "hop-limit" | "cycle";
 
 export interface TsResolveInput {
   files: { id: string; path: string }[];
   imports: { fileId: string; local: string; imported: string; specifier: string }[];
   exports: { fileId: string; exported: string | null; local: string | null; specifier: string | null; imported: string | null; wrapped: boolean }[];
-  /** Top-level, non-local symbols of the files, by name. */
-  symbols: { fileId: string; id: string; name: string; kind: string }[];
+  /** Top-level, non-local symbols of the files, by name; `line` is the declaration's start line. */
+  symbols: { fileId: string; id: string; name: string; kind: string; line: number }[];
 }
 
 export interface TsResolveOutput {
@@ -203,10 +205,20 @@ export interface TsResolveOutput {
   unresolvedRelative: { fileId: string; local: string; specifier: string; reason: TsUnresolvedReason }[];
 }
 
-/** Type-only kinds rank below a value of the same name (`interface X` + `const X`). */
+/**
+ * The kinds a top-level TypeScript declaration is stored as; a type-only kind ranks below a
+ * value of the same name (`interface X` + `const X`). Member kinds (`method`: an abstract
+ * class's methods are stored without a parent) are never a bind target.
+ */
 const KIND_RANK: Record<string, number> = { class: 0, function: 0, enum: 0, interface: 1, type: 1 };
 
 type Resolution = { target: TsTarget; hops: number } | { reason: TsUnresolvedReason };
+
+/** Unresolved reasons that still mean the module exports the name. */
+const PROVIDES: ReadonlySet<TsUnresolvedReason> = new Set(["no-symbol", "ambiguous", "hop-limit"]);
+
+const sameTarget = (a: TsTarget, b: TsTarget): boolean =>
+  "symbolId" in a ? "symbolId" in b && a.symbolId === b.symbolId : "fileId" in b && a.fileId === b.fileId;
 
 /**
  * Resolve every TypeScript import binding and exported name of a repo to a symbol, or to
@@ -218,13 +230,17 @@ export function resolveTsModules(input: TsResolveInput): TsResolveOutput {
   const idByPath = new Map(input.files.map((f) => [f.path, f.id]));
   const paths = new Set(idByPath.keys());
 
-  const symbolsByFile = new Map<string, Map<string, { id: string; rank: number }>>();
+  // Same rank: the first declaration in the file (merged interfaces, enums) wins.
+  const symbolsByFile = new Map<string, Map<string, { id: string; rank: number; line: number }>>();
   for (const s of input.symbols) {
+    const rank = KIND_RANK[s.kind];
+    if (rank === undefined) continue;
     let byName = symbolsByFile.get(s.fileId);
     if (!byName) symbolsByFile.set(s.fileId, (byName = new Map()));
-    const rank = KIND_RANK[s.kind] ?? 0;
     const prev = byName.get(s.name);
-    if (!prev || rank < prev.rank || (rank === prev.rank && s.id < prev.id)) byName.set(s.name, { id: s.id, rank });
+    const better = !prev || rank < prev.rank ||
+      (rank === prev.rank && (s.line < prev.line || (s.line === prev.line && s.id < prev.id)));
+    if (better) byName.set(s.name, { id: s.id, rank, line: s.line });
   }
   const importsByFile = new Map<string, Map<string, TsResolveInput["imports"][number]>>();
   for (const i of input.imports) {
@@ -302,15 +318,22 @@ export function resolveTsModules(input: TsResolveInput): TsResolveOutput {
       else r = { reason: "no-symbol" };
     } else {
       r = { reason: "no-export" };
-      // `export *` never re-exports a default.
+      // `export *` never re-exports a default. As in ESM, a star source provides the name
+      // when it exports it, whether or not that resolves to a stored symbol; two sources
+      // providing different bindings make it ambiguous, and so not exported.
       if (name !== "default") {
+        const provided: Resolution[] = [];
         for (const spec of starExports.get(fileId) ?? []) {
           const s = fromModule(fileId, spec, name);
-          if ("target" in s) {
-            r = s;
-            break;
-          }
-          if (s.reason !== "no-export" && r.reason === "no-export") r = s;
+          if ("target" in s || PROVIDES.has(s.reason)) provided.push(s);
+          else if (s.reason !== "no-export" && r.reason === "no-export") r = s;
+        }
+        if (provided.length === 1) r = provided[0];
+        else if (provided.length > 1) {
+          const [first, ...rest] = provided;
+          r = "target" in first && rest.every((p) => "target" in p && sameTarget(p.target, first.target))
+            ? first
+            : { reason: "ambiguous" };
         }
       }
     }
@@ -342,7 +365,7 @@ export function resolveTsModules(input: TsResolveInput): TsResolveOutput {
 
   const out: TsResolveOutput = {
     imports: [], exports: [],
-    unresolved: { package: 0, "file-not-found": 0, "no-export": 0, "no-symbol": 0, "hop-limit": 0, cycle: 0 },
+    unresolved: { package: 0, "file-not-found": 0, "no-export": 0, "no-symbol": 0, ambiguous: 0, "hop-limit": 0, cycle: 0 },
     unresolvedRelative: [],
   };
   for (const [fileId, byLocal] of importsByFile) {
@@ -382,7 +405,7 @@ export async function rebuildTsBindings(repoId: string): Promise<TsResolveOutput
     FROM ci_ts_exports e JOIN ci_files f ON f.id = e.file_id
     WHERE f.repo_id = ${repoId} ORDER BY e.file_id, e.line, e.id`;
   const symbols = await sql<TsResolveInput["symbols"]>`
-    SELECT s.file_id AS "fileId", s.id, s.name, s.kind
+    SELECT s.file_id AS "fileId", s.id, s.name, s.kind, s.start_line AS line
     FROM ci_symbols s JOIN ci_files f ON f.id = s.file_id
     WHERE f.repo_id = ${repoId} AND f.language IN ('typescript', 'tsx')
       AND s.parent_id IS NULL AND NOT s.is_local`;
