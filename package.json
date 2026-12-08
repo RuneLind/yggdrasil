@@ -11,6 +11,7 @@
     "search": "bun run src/cli.ts search",
     "db:migrate": "bun run scripts/migrate.ts",
     "eval:callers": "bun run scripts/eval-callers.ts",
+    "eval:ts-callers": "bun run scripts/eval-ts-callers.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

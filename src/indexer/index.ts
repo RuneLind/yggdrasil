@@ -21,7 +21,7 @@ import type { RepoConfig } from "../config.ts";
  * differing ci_repos.extractor_version re-extracts every file (content hashes alone don't).
  * A differing older stored version re-extracts; a newer one makes indexRepo refuse (ExtractorVersionAheadError).
  */
-export const EXTRACTOR_VERSION = 11;
+export const EXTRACTOR_VERSION = 12;
 
 /**
  * Whether a repo's stored extractor version forces a full re-extract. NULL (never gated)
@@ -251,6 +251,13 @@ export async function indexRepo(
     console.log(
       `[yggdrasil] Rebuilt ${rebuilt.inheritanceEdges} inheritance + ${rebuilt.overrideEdges} overrides + ${rebuilt.callEdges} call edges (whole repo) in ${Math.round(performance.now() - rebuildStart)}ms`,
     );
+    if (rebuilt.ts.sites > 0) {
+      const counts = (r: Record<string, number>) =>
+        Object.entries(r).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
+      console.log(
+        `[yggdrasil] TypeScript: ${rebuilt.ts.sites} call sites, ${rebuilt.ts.edges.length} call edges (resolved: ${counts(rebuilt.ts.resolved)}; unresolved: ${counts(rebuilt.ts.unresolved)})`,
+      );
+    }
 
     if (totalEdges > 0) {
       console.log(`[yggdrasil] Created ${totalEdges} total edges (whole repo)`);

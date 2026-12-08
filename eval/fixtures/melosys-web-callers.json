@@ -1,0 +1,5484 @@
+{
+  "repo": "melosys-web",
+  "commit": "ff132e167de54abbb444491f640131b05fc3108d",
+  "captured": "2026-12-08",
+  "source": "TypeScript language service findReferences (scripts/build-ts-callers-fixture.ts)",
+  "seed": 20261209,
+  "symbols": [
+    {
+      "group": "hooks",
+      "qualified_name": "src/services/api/lovligeKombinasjoner.useLovligeSakstyper",
+      "file": "src/services/api/lovligeKombinasjoner.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/forside/komponenter/saksplukker/saksplukker.tsx",
+          "owner": "Saksplukker",
+          "owner_kind": "function",
+          "lines": [
+            40
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/saksplukker/saksplukker.tsx",
+          "owner": "SaksplukkerSkjema",
+          "owner_kind": "function",
+          "lines": [
+            70
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/felleskomponenter/sideDialog/sendBrev/sendBrevValidering.useSendBrevValidering",
+      "file": "src/felleskomponenter/sideDialog/sendBrev/sendBrevValidering.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevFelt.tsx",
+          "owner": "BrevFelt",
+          "owner_kind": "function",
+          "lines": [
+            34
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevMottaker/brevMottaker.tsx",
+          "owner": "BrevMottaker",
+          "owner_kind": "function",
+          "lines": [
+            64
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevMottaker/brevMottakerNorskMyndighet.tsx",
+          "owner": "BrevMottakerNorskMyndighet",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/valgAlternativer.tsx",
+          "owner": "ValgAlternativer",
+          "owner_kind": "function",
+          "lines": [
+            63
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/featuretoggle/useFeatureToggle.useFeatureToggle",
+      "file": "src/featuretoggle/useFeatureToggle.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/featuretoggle/featureToggle.tsx",
+          "owner": "FeatureToggle",
+          "owner_kind": "const-function",
+          "lines": [
+            9
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/featuretoggle/usePlaceholderToggles.ts",
+          "owner": "usePlaceholderToggles",
+          "owner_kind": "const-function",
+          "lines": [
+            14,
+            15
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/fagsakVelger/opprettSak.tsx",
+          "owner": "OpprettSak",
+          "owner_kind": "function",
+          "lines": [
+            53,
+            54
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/htmlEditor.tsx",
+          "owner": "HtmlEditor",
+          "owner_kind": "function",
+          "lines": [
+            129
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/tekstblokkForhandsvisning.tsx",
+          "owner": "TekstblokkForhandsvisning",
+          "owner_kind": "function",
+          "lines": [
+            80
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/tekstblokkSoek.tsx",
+          "owner": "TekstblokkSoek",
+          "owner_kind": "function",
+          "lines": [
+            59
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/informasjonlinje/behandlingsmeny/avsluttsak.tsx",
+          "owner": "AvsluttSak",
+          "owner_kind": "function",
+          "lines": [
+            42
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/informasjonlinje/behandlingsmeny/behandlingsmeny.tsx",
+          "owner": "Behandlingsmeny",
+          "owner_kind": "function",
+          "lines": [
+            12
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/informasjonlinje/behandlingsmeny/leggbehandlingtilbake.tsx",
+          "owner": "LeggBehandlingTilbake",
+          "owner_kind": "function",
+          "lines": [
+            14
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/informasjonlinje/behandlingsmeny/tildelOppgave.tsx",
+          "owner": "TildelOppgave",
+          "owner_kind": "function",
+          "lines": [
+            22
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/linkgroups/linkgroupsFactory.tsx",
+          "owner": "LinkGroupsFactory.createLinkGroups",
+          "owner_kind": "method",
+          "lines": [
+            95,
+            110,
+            143,
+            147,
+            199
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypanel.tsx",
+          "owner": "Menypanel",
+          "owner_kind": "function",
+          "lines": [
+            64,
+            65
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fakturainformasjon/fakturainformasjon.tsx",
+          "owner": "Fakturainformasjon",
+          "owner_kind": "function",
+          "lines": [
+            33
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppgaveliste/behandlingOppgave.jsx",
+          "owner": "BehandlingOppgave",
+          "owner_kind": "function",
+          "lines": [
+            43,
+            44
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppgaveliste/fagsak.jsx",
+          "owner": "Fagsak",
+          "owner_kind": "function",
+          "lines": [
+            27,
+            28
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/endreBehandlingModal.tsx",
+          "owner": "EndreBehandlingModal",
+          "owner_kind": "function",
+          "lines": [
+            87,
+            88
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/oppsummering.tsx",
+          "owner": "Oppsummering",
+          "owner_kind": "function",
+          "lines": [
+            85,
+            86
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/tilordnetSaksbehandler.tsx",
+          "owner": "TilordnetSaksbehandler",
+          "owner_kind": "function",
+          "lines": [
+            10
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/trygdeavgiftsperioderTabell.tsx",
+          "owner": "TrygdeavgiftsperioderTabell",
+          "owner_kind": "function",
+          "lines": [
+            35
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/routing.jsx",
+          "owner": "AdministrasjonRute",
+          "owner_kind": "function",
+          "lines": [
+            30
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/hooks/useErÅrsavregningIkkeStøttetSakstype.ts",
+          "owner": "useErÅrsavregningIkkeStøttetSakstype",
+          "owner_kind": "function",
+          "lines": [
+            22,
+            23
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            55,
+            56
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningMedGrunnlag/aarsavregningMedGrunnlagForm.tsx",
+          "owner": "AarsavregningMedGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            107
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningUtenEllerDeltGrunnlag/aarsavregningUtenEllerDeltGrunnlagForm.tsx",
+          "owner": "AarsavregningUtenEllerDeltGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            131,
+            181
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/beregnetTrygdeavgiftDetaljer.tsx",
+          "owner": "BeregnetTrygdeavgiftDetaljer",
+          "owner_kind": "function",
+          "lines": [
+            42
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/innbetaltTrygdeavgiftInput.tsx",
+          "owner": "InnbetaltTrygdeavgiftInput",
+          "owner_kind": "function",
+          "lines": [
+            35
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/sumArsavregningTabell.tsx",
+          "owner": "SumArsavregningTabell",
+          "owner_kind": "function",
+          "lines": [
+            25
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/vurderingAarsavregningInngang.tsx",
+          "owner": "VurderingAarsavregningInngang",
+          "owner_kind": "function",
+          "lines": [
+            104
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            98
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/administrasjon/administrasjonSide.tsx",
+          "owner": "AdministrasjonSide",
+          "owner_kind": "function",
+          "lines": [
+            14
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/administrasjon/administrasjonSidemeny.tsx",
+          "owner": "AdministrasjonSidemeny",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/administrasjon/oversikt/oversiktSide.tsx",
+          "owner": "OversiktSide",
+          "owner_kind": "function",
+          "lines": [
+            17
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/saksbehandling/stegMap/artikkel12Flyt.ts",
+          "owner": "useVisFakturainformasjonForArtikkel12",
+          "owner_kind": "const-function",
+          "lines": [
+            77
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/saksbehandling/stegMap/artikkel13Flyt.ts",
+          "owner": "useVisPeriodeOgTrygdeavgiftForArtikkel13",
+          "owner_kind": "const-function",
+          "lines": [
+            48
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            186,
+            187
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/saksplukker/saksplukker.tsx",
+          "owner": "SaksplukkerSkjema",
+          "owner_kind": "function",
+          "lines": [
+            61,
+            62
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/komponenter/vilkaarOgBegrunnelser.tsx",
+          "owner": "VilkaarOgBegrunnelser",
+          "owner_kind": "function",
+          "lines": [
+            48
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            45
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/medlemskapsperioder.tsx",
+          "owner": "Medlemskapsperioder",
+          "owner_kind": "function",
+          "lines": [
+            50
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/vurderingPerioder.tsx",
+          "owner": "VurderingPerioder",
+          "owner_kind": "function",
+          "lines": [
+            88
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            141
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/rammeverk/komponenter/brevbibliotekKnapp.tsx",
+          "owner": "BrevbibliotekKnapp",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/rammeverk/komponenter/topplinje.jsx",
+          "owner": "Topplinje",
+          "owner_kind": "function",
+          "lines": [
+            17
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/brevbibliotekSide.tsx",
+          "owner": "BrevbibliotekSide",
+          "owner_kind": "function",
+          "lines": [
+            12
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/placeholderKatalog.tsx",
+          "owner": "PlaceholderKatalog",
+          "owner_kind": "function",
+          "lines": [
+            108
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkRedigeringModal.tsx",
+          "owner": "TekstblokkRedigeringModal",
+          "owner_kind": "function",
+          "lines": [
+            38
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/helseutgiftDekkesPeriode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            65
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/lovvalgsperiode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            72
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/medlemskapsperiode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            67
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            98
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingInngang/vurderingInngang.tsx",
+          "owner": "VurderingInngang",
+          "owner_kind": "function",
+          "lines": [
+            109
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            183,
+            185
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 2
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/services/api/placeholdere.useBetingelseKatalog",
+      "file": "src/services/api/placeholdere.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/placeholderUtdatertVarsel.tsx",
+          "owner": "PlaceholderUtdatertVarsel",
+          "owner_kind": "function",
+          "lines": [
+            26
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/usePlaceholderKontekst.ts",
+          "owner": "usePlaceholderKontekst",
+          "owner_kind": "const-function",
+          "lines": [
+            29
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/placeholderKatalog.tsx",
+          "owner": "PlaceholderKatalogInnhold",
+          "owner_kind": "function",
+          "lines": [
+            116
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkRedigeringModal.tsx",
+          "owner": "TekstblokkRedigeringModal",
+          "owner_kind": "function",
+          "lines": [
+            41
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/services/api/tekstblokker.usePubliserTekstblokk",
+      "file": "src/services/api/tekstblokker.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/tekstblokker/tekstblokkPubliserBekreftelse.tsx",
+          "owner": "TekstblokkPubliserBekreftelse",
+          "owner_kind": "function",
+          "lines": [
+            12
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/navigering/useRuteParams.useRuteParams",
+      "file": "src/navigering/useRuteParams.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/aarsavregning/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            39
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/pensjonist/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            41
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            146
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            46
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ingenFlyt/behandling.tsx",
+          "owner": "Behandling",
+          "owner_kind": "function",
+          "lines": [
+            69
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/journalforing.tsx",
+          "owner": "Journalforing",
+          "owner_kind": "function",
+          "lines": [
+            49
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/unntaksregistrering/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            42
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/felleskomponenter/sideDialog/sendBrev/usePlaceholderKontekst.usePlaceholderKontekst",
+      "file": "src/felleskomponenter/sideDialog/sendBrev/usePlaceholderKontekst.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevValgMedPlaceholdere.tsx",
+          "owner": "BrevValgMedPlaceholdere",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevVedlegg/brevVedlegg.tsx",
+          "owner": "BrevVedlegg",
+          "owner_kind": "function",
+          "lines": [
+            68
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/services/api/placeholdere.usePlaceholderVerdier",
+      "file": "src/services/api/placeholdere.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/usePlaceholderKontekst.ts",
+          "owner": "usePlaceholderKontekst",
+          "owner_kind": "const-function",
+          "lines": [
+            24
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/hooks/useRadvalideringVedListeendring.useFeltlisteMedRadvalidering",
+      "file": "src/hooks/useRadvalideringVedListeendring.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fullmektig/fullmektige.tsx",
+          "owner": "Fullmektige",
+          "owner_kind": "function",
+          "lines": [
+            77
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningMedGrunnlag/aarsavregningMedGrunnlagForm.tsx",
+          "owner": "AarsavregningMedGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            160,
+            167,
+            173
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningUtenEllerDeltGrunnlag/aarsavregningUtenEllerDeltGrunnlagForm.tsx",
+          "owner": "AarsavregningUtenEllerDeltGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            157,
+            163,
+            170
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/vurderingPerioder.tsx",
+          "owner": "VurderingPerioder",
+          "owner_kind": "function",
+          "lines": [
+            127
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/helseutgiftDekkesPeriode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            126,
+            133
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/lovvalgsperiode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            124,
+            131
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/medlemskapsperiode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            124,
+            131
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "hooks",
+      "qualified_name": "src/services/api/kombinasjonstre.useKombinasjonstre",
+      "file": "src/services/api/kombinasjonstre.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/tekstblokker/kontekstavgrensning.tsx",
+          "owner": "Kontekstavgrensning",
+          "owner_kind": "function",
+          "lines": [
+            86
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "components",
+      "subgroup": "nav",
+      "qualified_name": "src/navFrontend/grid/column.Column",
+      "file": "src/navFrontend/grid/column.tsx",
+      "kind": "class",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/datoOmrade/datoOmrade.tsx",
+          "owner": "DatoOmrade",
+          "owner_kind": "function",
+          "lines": [
+            21,
+            29,
+            35
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/datoOmrade/datoOmrade.tsx",
+          "owner": "DatoOmradeMedVarighet",
+          "owner_kind": "function",
+          "lines": [
+            52,
+            59,
+            65,
+            71
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/fagsakVelger/opprettSak.tsx",
+          "owner": "OpprettSak",
+          "owner_kind": "function",
+          "lines": [
+            141,
+            144,
+            171
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/forms/periodeForkorter.tsx",
+          "owner": "PeriodeForkorter",
+          "owner_kind": "function",
+          "lines": [
+            45,
+            57,
+            66
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypanel.tsx",
+          "owner": "Menypanel",
+          "owner_kind": "function",
+          "lines": [
+            152,
+            155
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsforholdOgInntekt/arbeidsforholdOgInntekt.tsx",
+          "owner": "ArbeidsforholdOgInntekt",
+          "owner_kind": "function",
+          "lines": [
+            10,
+            17
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver_og_virksomhet/arbeidsforholdNorgeListe/arbeidsforholdNorgeListe.jsx",
+          "owner": "EnkeltArbeidsforholdNorgeRedigerer",
+          "owner_kind": "function",
+          "lines": [
+            37,
+            58
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver_og_virksomhet/arbeidsforholdNorgeListe/enkeltArbeidsforholdNorgeRedigeringUtfort.tsx",
+          "owner": "EnkeltArbeidsforholdNorgeRedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            40,
+            46,
+            56,
+            59,
+            67,
+            74,
+            88,
+            91
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver_og_virksomhet/enkeltArbeidsforholdUtlandRedigerer/enkeltArbeidsforholdUtland.jsx",
+          "owner": "EnkeltArbeidsforholdUtland",
+          "owner_kind": "function",
+          "lines": [
+            13,
+            16,
+            21,
+            30,
+            33,
+            42,
+            45,
+            54,
+            57,
+            68
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver_og_virksomhet/enkeltArbeidsforholdUtlandRedigeringUtfort/enkeltArbeidsforholdUtlandRedigeringUtfort.tsx",
+          "owner": "EnkeltArbeidsforholdUtlandRedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            13,
+            14,
+            25
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver/arbeidsavtaler.jsx",
+          "owner": "Arbeidsavtaler.render",
+          "owner_kind": "method",
+          "lines": [
+            97,
+            123
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver/arbeidsforhold.jsx",
+          "owner": "Arbeidsforholdet",
+          "owner_kind": "function",
+          "lines": [
+            38,
+            41,
+            51,
+            63
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver/organisasjon.jsx",
+          "owner": "Organisasjon",
+          "owner_kind": "function",
+          "lines": [
+            27,
+            36
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/fly/redigerer.tsx",
+          "owner": "Redigerer",
+          "owner_kind": "function",
+          "lines": [
+            21,
+            28,
+            39,
+            52,
+            59
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/ikkeEditerbareArbeidPaaLandSporsmal.tsx",
+          "owner": "IkkeEditerbareArbeidPaaLandSporsmal",
+          "owner_kind": "function",
+          "lines": [
+            42,
+            45,
+            52,
+            55
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/redigerer.tsx",
+          "owner": "Redigerer",
+          "owner_kind": "function",
+          "lines": [
+            26,
+            36,
+            46,
+            49,
+            58,
+            61,
+            71,
+            78,
+            82
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/redigeringUtfort.tsx",
+          "owner": "RedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            18
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/offshore/redigerer.tsx",
+          "owner": "Redigerer",
+          "owner_kind": "function",
+          "lines": [
+            24,
+            33,
+            46
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/representantIUtlandet/adresselinjer/adresselinjer.tsx",
+          "owner": "InnerAdresselinjer",
+          "owner_kind": "function",
+          "lines": [
+            30,
+            43
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/representantIUtlandet/redigerer.tsx",
+          "owner": "Redigerer",
+          "owner_kind": "function",
+          "lines": [
+            16,
+            26
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/representantIUtlandet/redigeringUtfort.tsx",
+          "owner": "RedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            13
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/skip/redigerer.tsx",
+          "owner": "Redigerer",
+          "owner_kind": "function",
+          "lines": [
+            34,
+            37,
+            42,
+            56
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fakturainformasjon/fakturainformasjon.tsx",
+          "owner": "Fakturainformasjon",
+          "owner_kind": "function",
+          "lines": [
+            63
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/familieforhold/familieforholdContainer.tsx",
+          "owner": "FamilieforholdContainer",
+          "owner_kind": "function",
+          "lines": [
+            41,
+            46,
+            57,
+            73,
+            92,
+            113
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/familieforhold/medfolgendeFamilie/redigerer.tsx",
+          "owner": "Redigerer",
+          "owner_kind": "function",
+          "lines": [
+            67,
+            75,
+            83
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fullmektig/lagretFullmektig.tsx",
+          "owner": "LagretFullmektig",
+          "owner_kind": "function",
+          "lines": [
+            27,
+            37,
+            53,
+            62
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fullmektig/redigererFullmektig.tsx",
+          "owner": "RedigererFullmektig",
+          "owner_kind": "function",
+          "lines": [
+            182,
+            185,
+            193
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/kontaktopplysninger/kontaktopplysninger.tsx",
+          "owner": "KontaktOpplysninger",
+          "owner_kind": "function",
+          "lines": [
+            133,
+            145,
+            155
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "ArbeidsgiveravgiftOgTrygdeavgiftRedigerer",
+          "owner_kind": "function",
+          "lines": [
+            241
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "ArbeidsgiveravgiftOgTrygdeavgiftRedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            263
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "BooleanFeltRedigerer",
+          "owner_kind": "function",
+          "lines": [
+            29
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "BooleanFeltRedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            51
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "InntektRedigerer",
+          "owner_kind": "function",
+          "lines": [
+            71
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "InntektRedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            106
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "LonnOgGodtgjorelser",
+          "owner_kind": "function",
+          "lines": [
+            319
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "LonnOgNaturalytelserRedigerer",
+          "owner_kind": "function",
+          "lines": [
+            128
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/lonnOgGodtgjorelser/lonnOgGodtgjorelser.tsx",
+          "owner": "LonnOgNaturalytelserRedigeringUtfort",
+          "owner_kind": "function",
+          "lines": [
+            182
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/medlemskap/medlemskapcontainer.tsx",
+          "owner": "MedlemskapContainer",
+          "owner_kind": "function",
+          "lines": [
+            10,
+            17
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/ovrigOmArbeidstaker/beskrivelse/beskrivelse.tsx",
+          "owner": "Beskrivelse",
+          "owner_kind": "function",
+          "lines": [
+            14
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/ovrigOmArbeidstaker/ovrigOmArbeidstaker.tsx",
+          "owner": "OvrigOmArbeidstaker",
+          "owner_kind": "function",
+          "lines": [
+            48,
+            54,
+            61
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/ovrigOmArbeidstaker/redigeringUtfort/labelOgSvar.tsx",
+          "owner": "LabelOgSvar",
+          "owner_kind": "function",
+          "lines": [
+            28,
+            31
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/person.tsx",
+          "owner": "Person",
+          "owner_kind": "function",
+          "lines": [
+            41,
+            46,
+            51,
+            57,
+            60,
+            67,
+            73
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personcontainer.tsx",
+          "owner": "PersonContainer",
+          "owner_kind": "function",
+          "lines": [
+            20,
+            25
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/fødsel/fødsel.tsx",
+          "owner": "Fødsel",
+          "owner_kind": "function",
+          "lines": [
+            33,
+            38,
+            40,
+            45,
+            47,
+            52,
+            54,
+            59
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/personinfo.tsx",
+          "owner": "PersonInfo",
+          "owner_kind": "function",
+          "lines": [
+            54,
+            64
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/personstatus/personstatus.tsx",
+          "owner": "Personstatus",
+          "owner_kind": "function",
+          "lines": [
+            35,
+            46,
+            47,
+            63
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/sivilstand/sivilstand.tsx",
+          "owner": "Sivilstand",
+          "owner_kind": "function",
+          "lines": [
+            35,
+            46,
+            47,
+            63
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/utenlandsoppdraget/periode.tsx",
+          "owner": "Periode",
+          "owner_kind": "function",
+          "lines": [
+            28,
+            35
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/utenlandsoppdraget/soknadsperiode/soknadsperiode.tsx",
+          "owner": "Soknadsperiode",
+          "owner_kind": "function",
+          "lines": [
+            95,
+            105
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/utenlandsoppdraget/sporsmal/editerbareUtenlandsoppdragetSporsmal.tsx",
+          "owner": "EditerbareUtenlandsoppdragetSporsmal",
+          "owner_kind": "function",
+          "lines": [
+            48,
+            53,
+            56
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/utenlandsoppdraget/sporsmal/ikkeEditerbareUtenlandsoppdragetSporsmal.tsx",
+          "owner": "SporsmalOgSvar",
+          "owner_kind": "function",
+          "lines": [
+            48,
+            51
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/utenlandsoppdraget/utenlandsoppdraget.tsx",
+          "owner": "Utenlandsoppdraget",
+          "owner_kind": "function",
+          "lines": [
+            45,
+            53,
+            62
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/virksomhetenINorge/ikkeRedigerbarSamletVirksomhetINorge.tsx",
+          "owner": "LabelOgSvar",
+          "owner_kind": "function",
+          "lines": [
+            19,
+            22
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/virksomhetenINorge/virksomhetenINorge.tsx",
+          "owner": "VirksomhetenINorge",
+          "owner_kind": "function",
+          "lines": [
+            59,
+            65,
+            86
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppgaveliste/behandling.jsx",
+          "owner": "BehandlingPanel",
+          "owner_kind": "function",
+          "lines": [
+            18,
+            19,
+            30,
+            45
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppgaveliste/behandlingOppgave.jsx",
+          "owner": "BehandlingOppgave",
+          "owner_kind": "function",
+          "lines": [
+            114,
+            115,
+            126,
+            149
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppgaveliste/fagsak.jsx",
+          "owner": "Fagsak",
+          "owner_kind": "function",
+          "lines": [
+            69,
+            79,
+            88
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/oppsummering.tsx",
+          "owner": "Oppsummering",
+          "owner_kind": "function",
+          "lines": [
+            160,
+            173,
+            273,
+            291,
+            298,
+            303,
+            308,
+            316,
+            330
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevFelt.tsx",
+          "owner": "BrevFelt",
+          "owner_kind": "function",
+          "lines": [
+            87,
+            108,
+            122,
+            132
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevMottaker/brevMottaker.tsx",
+          "owner": "BrevMottaker",
+          "owner_kind": "function",
+          "lines": [
+            178,
+            203,
+            209,
+            245,
+            255,
+            265,
+            277,
+            290
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevutkast/lagredeUtkast.tsx",
+          "owner": "LagredeUtkast",
+          "owner_kind": "function",
+          "lines": [
+            25,
+            30,
+            39,
+            49
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevValg.tsx",
+          "owner": "BrevValg",
+          "owner_kind": "function",
+          "lines": [
+            72
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevVedlegg/fritekstvedleggSkjema.tsx",
+          "owner": "FritekstvedleggSkjema",
+          "owner_kind": "function",
+          "lines": [
+            51
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/sendBrev.tsx",
+          "owner": "SendBrev",
+          "owner_kind": "function",
+          "lines": [
+            676,
+            687,
+            719
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sideDialogNotater/notat.jsx",
+          "owner": "Notat",
+          "owner_kind": "function",
+          "lines": [
+            52,
+            55,
+            63,
+            70,
+            73,
+            75,
+            104
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/skjema/periodeForkorter/periodeForkorter.tsx",
+          "owner": "PeriodeForkorter",
+          "owner_kind": "function",
+          "lines": [
+            48,
+            59,
+            62
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/skjema/vedtakstype/vedtakstype.jsx",
+          "owner": "Vedtakstype",
+          "owner_kind": "function",
+          "lines": [
+            25
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sokkelskipliste/sokkelSkipEnkelt.tsx",
+          "owner": "SokkelSkipEnkelt",
+          "owner_kind": "function",
+          "lines": [
+            83,
+            84,
+            102,
+            118
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/inntektskilder.tsx",
+          "owner": "Inntektskilder",
+          "owner_kind": "function",
+          "lines": [
+            157,
+            170,
+            182,
+            200,
+            247,
+            288,
+            338
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/medlemskapsperiodeDisplay.tsx",
+          "owner": "MedlemskapsperioderDisplay",
+          "owner_kind": "function",
+          "lines": [
+            43,
+            51,
+            60
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/medlemskapsperiodeSkjema.tsx",
+          "owner": "AvgiftspliktigperiodeSkjema",
+          "owner_kind": "function",
+          "lines": [
+            143,
+            154,
+            166,
+            184,
+            201
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/vurderingAarsavregningInngang.tsx",
+          "owner": "VurderingAarsavregningInngang",
+          "owner_kind": "function",
+          "lines": [
+            292
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            475
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/pensjonist/stegKomponenter/vurderingOpplysninger/komponenter/periodeVelger/periodeVelger.tsx",
+          "owner": "PeriodeOgLandVelger",
+          "owner_kind": "function",
+          "lines": [
+            33,
+            43,
+            55
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/anmodningunntak/saksopplysninger.jsx",
+          "owner": "Saksopplysninger",
+          "owner_kind": "function",
+          "lines": [
+            214,
+            270,
+            285,
+            305,
+            314,
+            353,
+            362,
+            370,
+            376,
+            387,
+            424
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/registrering.jsx",
+          "owner": "Registrering",
+          "owner_kind": "function",
+          "lines": [
+            90,
+            106
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/unntaksperioder/komponenter/endrePeriode.jsx",
+          "owner": "EndrePeriode",
+          "owner_kind": "function",
+          "lines": [
+            49,
+            58,
+            67,
+            86
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/unntaksperioder/saksopplysninger.tsx",
+          "owner": "Saksopplysninger",
+          "owner_kind": "function",
+          "lines": [
+            307,
+            385,
+            396,
+            438,
+            450,
+            467
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/saksbehandling/saksbehandling.jsx",
+          "owner": "Saksbehandling.render",
+          "owner_kind": "method",
+          "lines": [
+            174,
+            191
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/felles/enkeltAvklartfakta.jsx",
+          "owner": "EnkeltAvklartfakta",
+          "owner_kind": "function",
+          "lines": [
+            48
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/felles/enkeltVilkaar.tsx",
+          "owner": "EnkeltVilkaar",
+          "owner_kind": "function",
+          "lines": [
+            51,
+            66
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidsland/element.jsx",
+          "owner": "Element",
+          "owner_kind": "function",
+          "lines": [
+            24,
+            26
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidsland/vurderingVurderarbeidsland.tsx",
+          "owner": "VurderingVurderarbeidsland",
+          "owner_kind": "function",
+          "lines": [
+            156,
+            171
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidTjenestepersonEllerFlyVedtak_Legacy/vurderingArbeidTjenestepersonEllerFlyVedtak.tsx",
+          "owner": "VurderingArbeidTjenestepersonEllerFlyVedtak",
+          "owner_kind": "function",
+          "lines": [
+            71,
+            88,
+            96,
+            109,
+            126,
+            132,
+            142
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidTjenestepersonEllerFlyVedtak/vurderingArbeidTjenestepersonEllerFlyVedtak.tsx",
+          "owner": "VurderingArbeidTjenestepersonEllerFlyVedtak",
+          "owner_kind": "function",
+          "lines": [
+            283,
+            305,
+            317,
+            334,
+            357,
+            373,
+            392,
+            413
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel11_4/vurderingArtikkel11_4.tsx",
+          "owner": "VurderingArtikkel11_4",
+          "owner_kind": "function",
+          "lines": [
+            176
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel12_x/bestemmelser.tsx",
+          "owner": "Bestemmelser",
+          "owner_kind": "function",
+          "lines": [
+            246,
+            263
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel13_2b/vurderingArtikkel13_2b.jsx",
+          "owner": "VurderingArtikkel13_2b",
+          "owner_kind": "function",
+          "lines": [
+            83
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel13_x_vedtak/vurderingArtikkel13_x_vedtak.tsx",
+          "owner": "VurderingArtikkel13_x_vedtak",
+          "owner_kind": "function",
+          "lines": [
+            230,
+            253,
+            275,
+            287,
+            299,
+            316
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel13UtpekLand/vurderingArtikkel13UtpekLand.tsx",
+          "owner": "VurderingArtikkel13UtpekLand",
+          "owner_kind": "function",
+          "lines": [
+            221,
+            244,
+            262,
+            275,
+            281,
+            298
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Anmodning/vurderingArtikkel16Anmodning.tsx",
+          "owner": "VurderingArtikkel16Anmodning",
+          "owner_kind": "function",
+          "lines": [
+            314,
+            323,
+            328,
+            339,
+            361,
+            374,
+            401,
+            439,
+            455,
+            468,
+            474
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16MottaSvar/formKomponent.tsx",
+          "owner": "FormKomponent",
+          "owner_kind": "function",
+          "lines": [
+            97,
+            107,
+            109,
+            112,
+            121
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16MottaSvar/vurderingArtikkel16MottaSvar.tsx",
+          "owner": "VurderingArtikkel16MottaSvar",
+          "owner_kind": "function",
+          "lines": [
+            73,
+            83,
+            88
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/komponenter/avslag.tsx",
+          "owner": "Avslag",
+          "owner_kind": "function",
+          "lines": [
+            62,
+            67,
+            72
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/komponenter/datoOgBestemmelse.tsx",
+          "owner": "DatoOgBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            19,
+            24,
+            31,
+            36
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/komponenter/delvisInnvilgelse.tsx",
+          "owner": "DelvisInnvilgelse",
+          "owner_kind": "function",
+          "lines": [
+            139,
+            158,
+            163,
+            168
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/komponenter/innvilgelse.tsx",
+          "owner": "Innvilgelse",
+          "owner_kind": "function",
+          "lines": [
+            136,
+            155,
+            160
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/vurderingArtikkel16Vedtak.tsx",
+          "owner": "VurderingArtikkel16Vedtak",
+          "owner_kind": "function",
+          "lines": [
+            235,
+            322
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingAvslag12_x_og_16.tsx",
+          "owner": "VurderingAvslag12_x_og_16",
+          "owner_kind": "function",
+          "lines": [
+            219,
+            241
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingBostedsland.jsx",
+          "owner": "VurderingBostedsland",
+          "owner_kind": "function",
+          "lines": [
+            99,
+            111,
+            129
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingEndrePeriode/vurderingEndrePeriode.jsx",
+          "owner": "VurderingEndrePeriode.render",
+          "owner_kind": "method",
+          "lines": [
+            231,
+            234,
+            242,
+            250,
+            263,
+            276
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingGodkjennUtpekingAnnetLand/vurderingGodkjennUtpekingAnnetLand.jsx",
+          "owner": "VurderingGodkjennUtpekingAnnetLand",
+          "owner_kind": "function",
+          "lines": [
+            100,
+            119
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingMedfolgendeBarn.jsx",
+          "owner": "MedfolgendeBarn",
+          "owner_kind": "function",
+          "lines": [
+            48,
+            73
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingPeriode/vurderingPeriode.tsx",
+          "owner": "VurderingPeriode",
+          "owner_kind": "function",
+          "lines": [
+            215,
+            257,
+            265,
+            277,
+            280
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingUtpekt/vurderingUtpekt.tsx",
+          "owner": "VurderingUtpekt",
+          "owner_kind": "function",
+          "lines": [
+            240,
+            253,
+            262,
+            273,
+            284,
+            289,
+            292,
+            305,
+            314
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            304,
+            312,
+            318,
+            328,
+            342,
+            354,
+            369,
+            389
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVedtak11_3_og_13_3a/vurderingVedtak11_3_og_13_3a.tsx",
+          "owner": "VurderingVedtak11_3_og_13_3a",
+          "owner_kind": "function",
+          "lines": [
+            228,
+            246,
+            256,
+            273,
+            295,
+            320
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVideresend/vurderingVideresend.tsx",
+          "owner": "VurderingVideresend",
+          "owner_kind": "function",
+          "lines": [
+            134,
+            150,
+            162,
+            175,
+            185,
+            191,
+            210
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/vurderutpeking/vurderutpeking.jsx",
+          "owner": "Vurderutpeking",
+          "owner_kind": "function",
+          "lines": [
+            106,
+            133
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/forside.jsx",
+          "owner": "Forside",
+          "owner_kind": "function",
+          "lines": [
+            47,
+            56
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/saksplukker/saksplukker.tsx",
+          "owner": "SaksplukkerSkjema",
+          "owner_kind": "function",
+          "lines": [
+            123,
+            138,
+            153,
+            171,
+            179
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            262,
+            276
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/komponenter/listeVelger.tsx",
+          "owner": "ListeVelger",
+          "owner_kind": "function",
+          "lines": [
+            27
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/komponenter/vilkaarOgBegrunnelser.tsx",
+          "owner": "VilkaarOgBegrunnelser",
+          "owner_kind": "function",
+          "lines": [
+            92,
+            119
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingInngang/vurderingInngang.tsx",
+          "owner": "VurderingInngang",
+          "owner_kind": "function",
+          "lines": [
+            159,
+            162,
+            177,
+            214
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/medlemskapsperioder.tsx",
+          "owner": "Medlemskapsperioder",
+          "owner_kind": "function",
+          "lines": [
+            102,
+            112,
+            122,
+            146,
+            171
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingVedtak/betalingsvalg/betalingsvalg.tsx",
+          "owner": "Betalingsvalg",
+          "owner_kind": "function",
+          "lines": [
+            12
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingVedtak/trygdeavgiftMottaker/trygdeavgiftMottaker.tsx",
+          "owner": "TrygdeavgiftMottaker",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            448,
+            474,
+            497
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            150,
+            158
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            146,
+            184
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/stegKomponenter/vurderingVedtak/lovvalgsperiode.tsx",
+          "owner": "Lovvalgsperiode",
+          "owner_kind": "function",
+          "lines": [
+            90
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            216
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ingenFlyt/behandling.tsx",
+          "owner": "Behandling",
+          "owner_kind": "function",
+          "lines": [
+            101,
+            118
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/journalforing.tsx",
+          "owner": "Journalforing",
+          "owner_kind": "function",
+          "lines": [
+            97,
+            119
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/journalforingform/informasjon.tsx",
+          "owner": "Informasjon",
+          "owner_kind": "function",
+          "lines": [
+            246
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/journalforingsed.tsx",
+          "owner": "JournalforingSED",
+          "owner_kind": "function",
+          "lines": [
+            59,
+            79,
+            97,
+            103
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/lenkelistevelger.tsx",
+          "owner": "LenkeListeVelger",
+          "owner_kind": "function",
+          "lines": [
+            46
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/opprettnysak/opprettnysak.tsx",
+          "owner": "OpprettNySak",
+          "owner_kind": "function",
+          "lines": [
+            276,
+            277
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/saksbehandling.jsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            149,
+            165
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            150,
+            171,
+            183,
+            195,
+            202
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingFamilie/vurderingFamilie.tsx",
+          "owner": "VurderingFamilie",
+          "owner_kind": "function",
+          "lines": [
+            162,
+            216
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            396,
+            408,
+            444,
+            457
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/unntaksregistrering/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            111,
+            117
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/unntaksregistrering/vurderingUnntakMedlemskap/bestemmelseSelect.tsx",
+          "owner": "BestemmelseSelect",
+          "owner_kind": "function",
+          "lines": [
+            49,
+            72
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/unntaksregistrering/vurderingUnntakMedlemskap/vurderingUnntakMedlemskap.tsx",
+          "owner": "VurderingUnntakMedlemskap",
+          "owner_kind": "function",
+          "lines": [
+            223,
+            256,
+            265
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "components",
+      "subgroup": "nav",
+      "qualified_name": "src/navFrontend/alert.Alert",
+      "file": "src/navFrontend/alert.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "IngenFlytMelding",
+          "owner_kind": "function",
+          "lines": [
+            26
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "Innsynsmelding",
+          "owner_kind": "function",
+          "lines": [
+            10
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "LovvalgsperiodeIkkeLagretMelding",
+          "owner_kind": "function",
+          "lines": [
+            62
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "NyVurderingMelding",
+          "owner_kind": "function",
+          "lines": [
+            42
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "StandardMeldingOverst",
+          "owner_kind": "function",
+          "lines": [
+            94
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "UlikPeriodeMelding",
+          "owner_kind": "function",
+          "lines": [
+            54
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/alertmeldinger.tsx",
+          "owner": "VirksomhetMelding",
+          "owner_kind": "function",
+          "lines": [
+            18
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/alertmeldinger/statsborgerskapFeil.tsx",
+          "owner": "StatsborgerskapFeil",
+          "owner_kind": "function",
+          "lines": [
+            23
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/dialogboks/avslagSoknad/dialogboksAvslagSoknad.tsx",
+          "owner": "DialogboksAvslagSoknad",
+          "owner_kind": "function",
+          "lines": [
+            96
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/dialogboks/bekreftValg/dialogboksBekreftValg.tsx",
+          "owner": "DialogboksBekreftValg",
+          "owner_kind": "function",
+          "lines": [
+            191
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/dialogboks/henlegg/dialogboksHenlegg.tsx",
+          "owner": "DialogboksHenleggSak",
+          "owner_kind": "function",
+          "lines": [
+            125
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/dialogboks/oppfrisk/dialogboksOppfrisk.jsx",
+          "owner": "AnnenBehandlingOppfriskes",
+          "owner_kind": "function",
+          "lines": [
+            125
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/dokumentliste/dokumentliste.tsx",
+          "owner": "Dokumentliste",
+          "owner_kind": "function",
+          "lines": [
+            129
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/errorBoundary/errorMessage.tsx",
+          "owner": "ErrorMessage",
+          "owner_kind": "function",
+          "lines": [
+            14
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/fagsakVelger/fagsakVelger.tsx",
+          "owner": "FagsakVelger",
+          "owner_kind": "function",
+          "lines": [
+            65
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/fagsakVelger/knyttTilSak.tsx",
+          "owner": "KnyttTilSak",
+          "owner_kind": "function",
+          "lines": [
+            118,
+            124,
+            137,
+            142,
+            210
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/feilmeldinger/feilmeldinger.tsx",
+          "owner": "Feilmeldinger",
+          "owner_kind": "function",
+          "lines": [
+            80,
+            85
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/informasjonlinje/behandlingsmeny/tildelOppgave.tsx",
+          "owner": "TildelOppgave",
+          "owner_kind": "function",
+          "lines": [
+            109,
+            117
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/arbeidssteder.tsx",
+          "owner": "Arbeidssteder",
+          "owner_kind": "function",
+          "lines": [
+            149
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fakturainformasjon/fakturalinjecontainer.tsx",
+          "owner": "FakturaLinjeContainer",
+          "owner_kind": "function",
+          "lines": [
+            14
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/familieforhold/familiemedlemmer/familiemedlemmer.tsx",
+          "owner": "Familiemedlemmer",
+          "owner_kind": "function",
+          "lines": [
+            19
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fullmektig/fullmektige.tsx",
+          "owner": "Fullmektige",
+          "owner_kind": "function",
+          "lines": [
+            304
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/adresser/adresser.tsx",
+          "owner": "AdresserWrapper",
+          "owner_kind": "function",
+          "lines": [
+            33
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/personinfo.tsx",
+          "owner": "PersonInfo",
+          "owner_kind": "function",
+          "lines": [
+            45
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/statsborgerskapTable/statsborgerskapTableContainer.tsx",
+          "owner": "StatsborgerskapTableContainer",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/mottatteOpplysningerFeilmeldinger/mottatteOpplysningerFeilmeldinger.jsx",
+          "owner": "MottatteOpplysningerFeilmeldinger",
+          "owner_kind": "function",
+          "lines": [
+            14
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/endreBehandlingModal.tsx",
+          "owner": "EndreBehandlingModal",
+          "owner_kind": "function",
+          "lines": [
+            285,
+            360,
+            361,
+            364
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/pensjonsopptjening/pensjonsopptjening.tsx",
+          "owner": "Pensjonsopptjening",
+          "owner_kind": "function",
+          "lines": [
+            54,
+            60
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevMottaker/brevMottaker.tsx",
+          "owner": "BrevMottaker",
+          "owner_kind": "function",
+          "lines": [
+            180,
+            204,
+            278,
+            291
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevMottaker/brevMottakereTabell.tsx",
+          "owner": "BrevMottakereTabell",
+          "owner_kind": "function",
+          "lines": [
+            180
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/brevVedlegg/brevVedlegg.tsx",
+          "owner": "BrevVedlegg",
+          "owner_kind": "function",
+          "lines": [
+            151
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/sendBrev.tsx",
+          "owner": "SendBrev",
+          "owner_kind": "function",
+          "lines": [
+            746,
+            753,
+            800,
+            805
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sideDialogBesvarSed.jsx",
+          "owner": "SideDialogBesvarSed",
+          "owner_kind": "function",
+          "lines": [
+            171
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sideDialogOpprettNyBuc.jsx",
+          "owner": "SideDialogOpprettNyBuc",
+          "owner_kind": "function",
+          "lines": [
+            289,
+            294
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/skjema/customRadioPanelGruppe/customRadioPanelGruppe.jsx",
+          "owner": "CustomRadioPanelGruppe",
+          "owner_kind": "function",
+          "lines": [
+            119
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/beregningsforklaringKort.tsx",
+          "owner": "Inntektsposter",
+          "owner_kind": "function",
+          "lines": [
+            126
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/beregningsforklaringKort.tsx",
+          "owner": "MaksgrenseSjekk",
+          "owner_kind": "function",
+          "lines": [
+            336
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/beregningsforklaringKort.tsx",
+          "owner": "MinstebeloepSjekk",
+          "owner_kind": "function",
+          "lines": [
+            162,
+            167
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/inntektskilder.tsx",
+          "owner": "Inntektskilder",
+          "owner_kind": "function",
+          "lines": [
+            308
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/trygdeavgiftsperioderTabell.tsx",
+          "owner": "TrygdeavgiftsperioderTabell",
+          "owner_kind": "function",
+          "lines": [
+            69
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/saksbehandling.tsx",
+          "owner": "Saksbehandling",
+          "owner_kind": "function",
+          "lines": [
+            135
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningMedGrunnlag/aarsavregningMedGrunnlag.tsx",
+          "owner": "AarsavregningMedGrunnlag",
+          "owner_kind": "function",
+          "lines": [
+            232
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningMedGrunnlag/aarsavregningMedGrunnlagForm.tsx",
+          "owner": "AarsavregningMedGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            846
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningMedGrunnlag/valideringsfeil.tsx",
+          "owner": "Feilmelding",
+          "owner_kind": "function",
+          "lines": [
+            177,
+            185,
+            191,
+            197,
+            205
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningUtenEllerDeltGrunnlag/aarsavregningUtenEllerDeltGrunnlagForm.tsx",
+          "owner": "AarsavregningUtenEllerDeltGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            1098
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningUtenEllerDeltGrunnlag/valideringsfeil.tsx",
+          "owner": "Feilmelding",
+          "owner_kind": "function",
+          "lines": [
+            209,
+            215,
+            221,
+            229,
+            235,
+            241
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/aarsavregningsmeldinger.tsx",
+          "owner": "ÅrsavregningIkkeStøttetSakstypeMelding",
+          "owner_kind": "function",
+          "lines": [
+            21
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/aarsavregningsmeldinger.tsx",
+          "owner": "TrygdeavgiftErIkkeForskuddsvisFakturert",
+          "owner_kind": "function",
+          "lines": [
+            5
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/aarsavregningsmeldinger.tsx",
+          "owner": "TrygdeavgiftSkalIkkeBetalesTilNav",
+          "owner_kind": "function",
+          "lines": [
+            13
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/komponenter/beregnetTrygdeavgiftDetaljer.tsx",
+          "owner": "BeregnetTrygdeavgiftDetaljer",
+          "owner_kind": "function",
+          "lines": [
+            92
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/vurderingAarsavregningInngang.tsx",
+          "owner": "VurderingAarsavregningInngang",
+          "owner_kind": "function",
+          "lines": [
+            317,
+            323,
+            332,
+            340,
+            363
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            425,
+            451
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/anmodningunntak/saksopplysninger.jsx",
+          "owner": "Saksopplysninger",
+          "owner_kind": "function",
+          "lines": [
+            215,
+            363
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/unntaksperioder/saksopplysninger.tsx",
+          "owner": "Saksopplysninger",
+          "owner_kind": "function",
+          "lines": [
+            308
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/trygdeavgiftIkkeFastsatt/trygdeavgiftIkkeFastsatt.tsx",
+          "owner": "TrygdeavgiftIkkeFastsatt",
+          "owner_kind": "function",
+          "lines": [
+            17
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidsland/ingenSokkelSkipEllerHjemmebaser.tsx",
+          "owner": "IngenSokkelSkipEllerHjemmebaser",
+          "owner_kind": "function",
+          "lines": [
+            48
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidTjenestepersonEllerFlyVedtak_Legacy/vurderingArbeidTjenestepersonEllerFlyVedtak.tsx",
+          "owner": "VurderingArbeidTjenestepersonEllerFlyVedtak",
+          "owner_kind": "function",
+          "lines": [
+            156
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidTjenestepersonEllerFlyVedtak/vurderingArbeidTjenestepersonEllerFlyVedtak.tsx",
+          "owner": "VurderingArbeidTjenestepersonEllerFlyVedtak",
+          "owner_kind": "function",
+          "lines": [
+            424,
+            427
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel13_x_vedtak/vurderingArtikkel13_x_vedtak.tsx",
+          "owner": "VurderingArtikkel13_x_vedtak",
+          "owner_kind": "function",
+          "lines": [
+            323
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/vurderingArtikkel16Vedtak.tsx",
+          "owner": "VurderingArtikkel16Vedtak",
+          "owner_kind": "function",
+          "lines": [
+            249,
+            325
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingAvslag12_x_og_16.tsx",
+          "owner": "VurderingAvslag12_x_og_16",
+          "owner_kind": "function",
+          "lines": [
+            260
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingEndrePeriode/vurderingEndrePeriode.jsx",
+          "owner": "VurderingEndrePeriode.render",
+          "owner_kind": "method",
+          "lines": [
+            291,
+            295
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingForretningssted/vurderingForretningssted.jsx",
+          "owner": "Forretningssteder",
+          "owner_kind": "function",
+          "lines": [
+            78
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingGodkjennUtpekingAnnetLand/vurderingGodkjennUtpekingAnnetLand.jsx",
+          "owner": "VurderingGodkjennUtpekingAnnetLand",
+          "owner_kind": "function",
+          "lines": [
+            87
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingInngang/varsler.tsx",
+          "owner": "Varsler",
+          "owner_kind": "function",
+          "lines": [
+            77
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingInngang/vurderingInngang.tsx",
+          "owner": "VurderingInngang",
+          "owner_kind": "function",
+          "lines": [
+            98
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingMedfolgendeBarn.jsx",
+          "owner": "VurderingMedfolgendeBarn",
+          "owner_kind": "function",
+          "lines": [
+            218
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingSokkelSkip/vurderingSokkelSkip.tsx",
+          "owner": "VurderingSokkelSkip",
+          "owner_kind": "function",
+          "lines": [
+            134,
+            139
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingUtpekt/vurderingUtpekt.tsx",
+          "owner": "VurderingUtpekt",
+          "owner_kind": "function",
+          "lines": [
+            225
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            383,
+            386
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVideresend/vurderingVideresend.tsx",
+          "owner": "VurderingVideresend",
+          "owner_kind": "function",
+          "lines": [
+            135
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVirksomhet.jsx",
+          "owner": "VirksomheterCheckboxGroup",
+          "owner_kind": "function",
+          "lines": [
+            72
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/mineoppgaver/jornualforingoppgaver.tsx",
+          "owner": "JournalforingsOppgaver",
+          "owner_kind": "function",
+          "lines": [
+            27
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/saksplukker/saksplukker.tsx",
+          "owner": "SaksplukkerSkjema",
+          "owner_kind": "function",
+          "lines": [
+            172
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/komponenter/vilkaarOgBegrunnelser.tsx",
+          "owner": "VilkaarOgBegrunnelser",
+          "owner_kind": "function",
+          "lines": [
+            83
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            487,
+            495
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingInngang/vurderingInngang.tsx",
+          "owner": "VurderingInngang",
+          "owner_kind": "function",
+          "lines": [
+            233,
+            250
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/medlemskapsperioder.tsx",
+          "owner": "Medlemskapsperioder",
+          "owner_kind": "function",
+          "lines": [
+            177
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/ukjentSluttdatoMedlemskapsperiode.tsx",
+          "owner": "UkjentSluttdatoMedlemskapsperiode",
+          "owner_kind": "function",
+          "lines": [
+            34
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingVirksomhet/vurderingVirksomhet.tsx",
+          "owner": "VurderingVirksomhet",
+          "owner_kind": "function",
+          "lines": [
+            119
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            127
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            209
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/journalforingform/journalforingform.tsx",
+          "owner": "JournalforingForm",
+          "owner_kind": "function",
+          "lines": [
+            191
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/sendForvaltningsMelding.tsx",
+          "owner": "SendForvaltningsMelding",
+          "owner_kind": "function",
+          "lines": [
+            47
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/opprettnysak/opprettnysak.tsx",
+          "owner": "OpprettNySak",
+          "owner_kind": "function",
+          "lines": [
+            364
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkerSide.tsx",
+          "owner": "TekstblokkerSide",
+          "owner_kind": "function",
+          "lines": [
+            128
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkHistorikk.tsx",
+          "owner": "TekstblokkHistorikk",
+          "owner_kind": "function",
+          "lines": [
+            81
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkPubliserBekreftelse.tsx",
+          "owner": "TekstblokkPubliserBekreftelse",
+          "owner_kind": "function",
+          "lines": [
+            40
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkRedigeringModal.tsx",
+          "owner": "TekstblokkRedigeringModal",
+          "owner_kind": "function",
+          "lines": [
+            187,
+            213
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkSlettBekreftelse.tsx",
+          "owner": "TekstblokkSlettBekreftelse",
+          "owner_kind": "function",
+          "lines": [
+            34
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/helseutgiftDekkesPeriode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            365,
+            423,
+            429
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/lovvalgsperiode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            376,
+            433,
+            442,
+            448
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavgift/medlemskapsperiode/vurderingTrygdeavgift.tsx",
+          "owner": "VurderingTrygdeavgift",
+          "owner_kind": "function",
+          "lines": [
+            357,
+            414,
+            423,
+            429
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingAvklarVirksomhet/vurderingAvklarVirksomhet.tsx",
+          "owner": "VurderingAvklarVirksomhet",
+          "owner_kind": "function",
+          "lines": [
+            86
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingFamilie/vurderingFamilie.tsx",
+          "owner": "VurderingFamilie",
+          "owner_kind": "function",
+          "lines": [
+            146
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            536
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ukjentSide/ukjentSide.jsx",
+          "owner": "UkjentSide",
+          "owner_kind": "function",
+          "lines": [
+            19
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/unntaksregistrering/vurderingInngang/vurderingInngang.tsx",
+          "owner": "VurderingInngang",
+          "owner_kind": "function",
+          "lines": [
+            166
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/unntaksregistrering/vurderingUnntakMedlemskap/vurderingUnntakMedlemskap.tsx",
+          "owner": "VurderingUnntakMedlemskap",
+          "owner_kind": "function",
+          "lines": [
+            215,
+            290,
+            296,
+            304
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/meldinger.tsx",
+          "line": 13,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/meldinger.tsx",
+          "line": 19,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/meldinger.tsx",
+          "line": 25,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/meldinger.tsx",
+          "line": 31,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/felleskomponenter/trygdeavgift/komponenter/meldinger.tsx",
+          "line": 38,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingSokkelSkip/feilmeldinger.tsx",
+          "line": 10,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingSokkelSkip/feilmeldinger.tsx",
+          "line": 16,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 15,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 21,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 27,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 33,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 39,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 45,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 52,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 58,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 64,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 70,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 76,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/komponenter/feilmeldinger.tsx",
+          "line": 82,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/meldinger.tsx",
+          "line": 9,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/meldinger.tsx",
+          "line": 15,
+          "callee": "Nav.Alert"
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/meldinger.tsx",
+          "line": 21,
+          "callee": "Nav.Alert"
+        }
+      ],
+      "test_hits": 2
+    },
+    {
+      "group": "components",
+      "subgroup": "nav",
+      "qualified_name": "src/navFrontend/button.Button",
+      "file": "src/navFrontend/button.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/appErrorBoundary/appErrorBoundary.tsx",
+          "owner": "AppErrorBoundary.render",
+          "owner_kind": "method",
+          "lines": [
+            45
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/dialogboks/oppfrisk/dialogboksOppfrisk.jsx",
+          "owner": "AnnenBehandlingOppfriskes",
+          "owner_kind": "function",
+          "lines": [
+            130
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/htmlEditor.tsx",
+          "owner": "HtmlEditor",
+          "owner_kind": "function",
+          "lines": [
+            467
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/placeholderValgPopover.tsx",
+          "owner": "PlaceholderValgPopover",
+          "owner_kind": "function",
+          "lines": [
+            69,
+            80
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/tekstblokkSoek.tsx",
+          "owner": "TekstblokkRad",
+          "owner_kind": "function",
+          "lines": [
+            422,
+            429,
+            433
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/tekstblokkSoek.tsx",
+          "owner": "TekstblokkSoekIntern",
+          "owner_kind": "function",
+          "lines": [
+            182,
+            222,
+            273,
+            306,
+            329
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/informasjonlinje/behandlingsmeny/tildelOppgave.tsx",
+          "owner": "TildelOppgave",
+          "owner_kind": "function",
+          "lines": [
+            123,
+            126
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/knapperad/knapperad.tsx",
+          "owner": "Knapperad",
+          "owner_kind": "function",
+          "lines": [
+            32,
+            35
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidsgiver/arbeidsavtaler.jsx",
+          "owner": "Arbeidsavtaler.render",
+          "owner_kind": "method",
+          "lines": [
+            66
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/editerbartElement/editerbartElement.tsx",
+          "owner": "EditerbartElement",
+          "owner_kind": "function",
+          "lines": [
+            139
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/editerbartElementListe/enRedigeringsknappListe.tsx",
+          "owner": "EnRedigeringsKnappListe",
+          "owner_kind": "function",
+          "lines": [
+            94,
+            153
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/familieforhold/familiemedlemmer/visFamilieMedlemmerFraRegisterKnapp.tsx",
+          "owner": "VisFamilieMedlemmerFraRegisterKnapp",
+          "owner_kind": "function",
+          "lines": [
+            19
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fullmektig/fullmektige.tsx",
+          "owner": "Fullmektige",
+          "owner_kind": "function",
+          "lines": [
+            309,
+            315,
+            318
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/fullmektig/redigererFullmektig.tsx",
+          "owner": "RedigererFullmektig",
+          "owner_kind": "function",
+          "lines": [
+            202
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/kontaktopplysninger/kontaktopplysninger.tsx",
+          "owner": "KontaktOpplysninger",
+          "owner_kind": "function",
+          "lines": [
+            172
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/ovrigOmArbeidstaker/ovrigOmArbeidstaker.tsx",
+          "owner": "OvrigOmArbeidstaker",
+          "owner_kind": "function",
+          "lines": [
+            68
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppgaveliste/behandling.jsx",
+          "owner": "BehandlingPanel",
+          "owner_kind": "function",
+          "lines": [
+            47
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/oppsummering.tsx",
+          "owner": "Oppsummering",
+          "owner_kind": "function",
+          "lines": [
+            332
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/placeholderUtdatertVarsel.tsx",
+          "owner": "PlaceholderUtdatertVarsel",
+          "owner_kind": "function",
+          "lines": [
+            88,
+            91
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sendBrev/sendBrev.tsx",
+          "owner": "SendBrev",
+          "owner_kind": "function",
+          "lines": [
+            757,
+            766,
+            775
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sideDialogNotater/notat.jsx",
+          "owner": "Notat",
+          "owner_kind": "function",
+          "lines": [
+            91,
+            95,
+            111
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/sideDialog/sideDialogNotater/sideDialogNotater.jsx",
+          "owner": "SideDialogNotater",
+          "owner_kind": "function",
+          "lines": [
+            159
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/ui/ikonKnapp.tsx",
+          "owner": "IkonKnapp",
+          "owner_kind": "function",
+          "lines": [
+            19
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/ui/lenkeknapp/lenkeknapp.tsx",
+          "owner": "Lenkeknapp",
+          "owner_kind": "function",
+          "lines": [
+            19
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/ui/stegKnapp/stegKnapper.tsx",
+          "owner": "StegKnapper",
+          "owner_kind": "function",
+          "lines": [
+            36,
+            40
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/vedleggvelger/vedleggVelgerModal.tsx",
+          "owner": "VedleggVelgerModal",
+          "owner_kind": "function",
+          "lines": [
+            48
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningMedGrunnlag/aarsavregningMedGrunnlagForm.tsx",
+          "owner": "AarsavregningMedGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            851
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/aarsavregningUtenEllerDeltGrunnlag/aarsavregningUtenEllerDeltGrunnlagForm.tsx",
+          "owner": "AarsavregningUtenEllerDeltGrunnlagForm",
+          "owner_kind": "function",
+          "lines": [
+            1103
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingAarsavregning/vurderingAarsavregningInngang.tsx",
+          "owner": "VurderingAarsavregningInngang",
+          "owner_kind": "function",
+          "lines": [
+            431
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/administrasjon/oversikt/oversiktSide.tsx",
+          "owner": "OversiktSide",
+          "owner_kind": "function",
+          "lines": [
+            49
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArbeidsland/element.jsx",
+          "owner": "Element",
+          "owner_kind": "function",
+          "lines": [
+            28,
+            33
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/forside.jsx",
+          "owner": "Forside",
+          "owner_kind": "function",
+          "lines": [
+            39
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/saksplukker/saksplukker.tsx",
+          "owner": "SaksplukkerSkjema",
+          "owner_kind": "function",
+          "lines": [
+            180,
+            181
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/forside/komponenter/sokskjema.jsx",
+          "owner": "SokSkjema",
+          "owner_kind": "function",
+          "lines": [
+            34
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/ikkeYrkesaktiv/stegKomponenter/vurderingVedtak/lovvalgsperiode.tsx",
+          "owner": "Lovvalgsperiode",
+          "owner_kind": "function",
+          "lines": [
+            68
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/fotknapper.tsx",
+          "owner": "Fotknapper",
+          "owner_kind": "function",
+          "lines": [
+            13,
+            16
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/journalforingform/informasjon.tsx",
+          "owner": "LeggTilLogiskVedlegg",
+          "owner_kind": "function",
+          "lines": [
+            76
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/journalforing/komponenter/lenkelistevelger.tsx",
+          "owner": "LenkeListeVelger",
+          "owner_kind": "function",
+          "lines": [
+            53,
+            62
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tagInput.tsx",
+          "owner": "TagInput",
+          "owner_kind": "function",
+          "lines": [
+            76
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkerListe.tsx",
+          "owner": "TekstblokkerListeRad",
+          "owner_kind": "function",
+          "lines": [
+            205,
+            214,
+            223,
+            231
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkerSide.tsx",
+          "owner": "TekstblokkerSide",
+          "owner_kind": "function",
+          "lines": [
+            101,
+            132
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkPubliserBekreftelse.tsx",
+          "owner": "TekstblokkPubliserBekreftelse",
+          "owner_kind": "function",
+          "lines": [
+            46,
+            49
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkRedigeringModal.tsx",
+          "owner": "TekstblokkRedigeringModal",
+          "owner_kind": "function",
+          "lines": [
+            221,
+            225,
+            229
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/tekstblokker/tekstblokkSlettBekreftelse.tsx",
+          "owner": "TekstblokkSlettBekreftelse",
+          "owner_kind": "function",
+          "lines": [
+            40,
+            43
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/felles/periode.tsx",
+          "owner": "Periode",
+          "owner_kind": "function",
+          "lines": [
+            94,
+            102
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            419,
+            431
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 2
+    },
+    {
+      "group": "components",
+      "subgroup": "wrapped",
+      "qualified_name": "src/sider/ingenFlyt/behandling.Behandling",
+      "file": "src/sider/ingenFlyt/behandling.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/routing.jsx",
+          "owner": "Routing",
+          "owner_kind": "function",
+          "lines": [
+            88
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "components",
+      "subgroup": "wrapped",
+      "qualified_name": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/ikkeEditerbareArbeidPaaLandSporsmal.IkkeEditerbareArbeidPaaLandSporsmal",
+      "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/ikkeEditerbareArbeidPaaLandSporsmal.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/ingenData.tsx",
+          "owner": "IngenData",
+          "owner_kind": "function",
+          "lines": [
+            4
+          ],
+          "how": [
+            "jsx"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/arbeidssteder/land/redigeringUtfortPreElementer.tsx",
+          "owner": "RedigeringUtfortPreElementer",
+          "owner_kind": "function",
+          "lines": [
+            8
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "components",
+      "subgroup": "plain",
+      "qualified_name": "src/sider/tekstblokker/tekstblokkRedigeringModal.TekstblokkRedigeringModal",
+      "file": "src/sider/tekstblokker/tekstblokkRedigeringModal.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/tekstblokker/tekstblokkerSide.tsx",
+          "owner": "TekstblokkerSide",
+          "owner_kind": "function",
+          "lines": [
+            160
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 3
+    },
+    {
+      "group": "components",
+      "subgroup": "plain",
+      "qualified_name": "src/sider/journalforing/komponenter/komponent.KomponentUtenOverskrift",
+      "file": "src/sider/journalforing/komponenter/komponent.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/journalforing/komponenter/journalforingform/journalforingform.tsx",
+          "owner": "JournalforingForm",
+          "owner_kind": "function",
+          "lines": [
+            186
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "components",
+      "subgroup": "plain",
+      "qualified_name": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/sivilstand/sivilstandModal.SivilstandModal",
+      "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/sivilstand/sivilstandModal.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/person/personinfo/sivilstand/sivilstand.tsx",
+          "owner": "Sivilstand",
+          "owner_kind": "function",
+          "lines": [
+            56
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "components",
+      "subgroup": "plain",
+      "qualified_name": "src/felleskomponenter/informasjonlinje/personlinje.Personlinje",
+      "file": "src/felleskomponenter/informasjonlinje/personlinje.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/informasjonlinje/informasjonlinje.tsx",
+          "owner": "Informasjonlinje",
+          "owner_kind": "function",
+          "lines": [
+            39
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 4
+    },
+    {
+      "group": "components",
+      "subgroup": "plain",
+      "qualified_name": "src/felleskomponenter/htmlEditor/fontSize/dropdown.Dropdown",
+      "file": "src/felleskomponenter/htmlEditor/fontSize/dropdown.jsx",
+      "kind": "class",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/htmlEditor/fontSize/fontSize.jsx",
+          "owner": "FontSize.render",
+          "owner_kind": "method",
+          "lines": [
+            82
+          ],
+          "how": [
+            "jsx"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/utpekingsperioder/utpekingsperioder.hent",
+      "file": "src/services/modules/utpekingsperioder/utpekingsperioder.js",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/utpekingsperioder/operations.jsx",
+          "owner": "hent",
+          "owner_kind": "function",
+          "lines": [
+            15
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/lovligekombinasjoner/lovligekombinasjoner.hentSakstemaer",
+      "file": "src/services/modules/lovligekombinasjoner/lovligekombinasjoner.js",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/fagsakVelger/opprettSak.tsx",
+          "owner": "OpprettSak",
+          "owner_kind": "function",
+          "lines": [
+            65
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/endreBehandlingModal.tsx",
+          "owner": "EndreBehandlingModal",
+          "owner_kind": "function",
+          "lines": [
+            106
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/services/api/lovligeKombinasjoner.ts",
+          "owner": "useLovligeSakstemaer",
+          "owner_kind": "const-function",
+          "lines": [
+            22
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/dokumenter-v2.hentStandardvedleggForBrev",
+      "file": "src/services/modules/dokumenter-v2.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/aarsavregning/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            173
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/trygdeavtale/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            264
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/utils/streng.maxLengthForBytegrense",
+      "file": "src/utils/streng.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingAvslag12_x_og_16.tsx",
+          "owner": "VurderingAvslag12_x_og_16",
+          "owner_kind": "function",
+          "lines": [
+            246
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            332
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 3
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/saksflyt/anmodningsperioder.svar",
+      "file": "src/services/modules/saksflyt/anmodningsperioder.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/anmodningunntak/operations.ts",
+          "owner": "svar",
+          "owner_kind": "function",
+          "lines": [
+            34
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/utils/dato.erGyldigPeriode",
+      "file": "src/utils/dato.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/eu_eøs/registrering/anmodningunntak/saksopplysninger.jsx",
+          "owner": "Saksopplysninger",
+          "owner_kind": "function",
+          "lines": [
+            84
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/anmodningunntak/validering/anmodningunntakSkjema.js",
+          "owner": "test",
+          "owner_kind": "method",
+          "lines": [
+            13
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/unntaksperioder/saksopplysninger.tsx",
+          "owner": "Saksopplysninger",
+          "owner_kind": "function",
+          "lines": [
+            147,
+            148
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/registrering/unntaksperioder/validering/unntaksperiodeSchema.js",
+          "owner": "test",
+          "owner_kind": "method",
+          "lines": [
+            9
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/utils/dato.ts",
+          "owner": "perioderOverlapper",
+          "owner_kind": "function",
+          "lines": [
+            307,
+            308
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingPeriode/vurderingPerioderSchema.jsx",
+          "line": 35,
+          "callee": "Utils.dato.erGyldigPeriode"
+        },
+        {
+          "file": "src/setupYup.jsx",
+          "line": 56,
+          "callee": "Utils.dato.erGyldigPeriode"
+        },
+        {
+          "file": "src/setupYup.jsx",
+          "line": 80,
+          "callee": "Utils.dato.erGyldigPeriode"
+        }
+      ],
+      "test_hits": 1
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/helseutgiftDekkesPeriode/helseutgiftDekkesPeriode.opprettHelseutgiftDekkesPeriode",
+      "file": "src/services/modules/helseutgiftDekkesPeriode/helseutgiftDekkesPeriode.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/helseutgiftdekkesperiode/operations.ts",
+          "owner": "opprettHelseutgiftDekkesPeriode",
+          "owner_kind": "function",
+          "lines": [
+            30
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/services/modules/aarsavregning/periodeApiAdapter.ts",
+          "owner": "opprettPeriode",
+          "owner_kind": "const-function",
+          "lines": [
+            84
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/ftrl/avklartefakta.hentAvklarteFakta",
+      "file": "src/services/modules/ftrl/avklartefakta.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingBestemmelse/vurderingBestemmelse.tsx",
+          "owner": "VurderingBestemmelse",
+          "owner_kind": "function",
+          "lines": [
+            152
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/services/modules/lovvalgsperioder.hent",
+      "file": "src/services/modules/lovvalgsperioder.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/lovvalgsperioder/operations.ts",
+          "owner": "hent",
+          "owner_kind": "function",
+          "lines": [
+            23
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "api-util",
+      "qualified_name": "src/utils/streng.arrayTilKonjunksjon",
+      "file": "src/utils/streng.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/menypanel/menypunkter/utenlandsoppdraget/soknadslandvelger/soknadslandvelger.tsx",
+          "owner": "Soknadslandvelger",
+          "owner_kind": "function",
+          "lines": [
+            52
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/oppsummering/oppsummering.tsx",
+          "owner": "Oppsummering",
+          "owner_kind": "function",
+          "lines": [
+            130
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel11_4/landInformasjon.tsx",
+          "owner": "LandInformasjon",
+          "owner_kind": "function",
+          "lines": [
+            27,
+            28
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingNormaltDriverVirksomhet/vurderingNormaltDriverVirksomhet.jsx",
+          "owner": "NormaltDriverVirksomhet",
+          "owner_kind": "function",
+          "lines": [
+            34
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingVesentligVirksomhet/vurderingVesentligVirksomhet.jsx",
+          "owner": "VurderingVesentligVirksomhet",
+          "owner_kind": "function",
+          "lines": [
+            35
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/ftrl/saksbehandling/stegKomponenter/vurderingVedtak/vurderingVedtak.tsx",
+          "owner": "VurderingVedtak",
+          "owner_kind": "function",
+          "lines": [
+            396
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 7
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/ducks/mottatteOpplysninger/actions.oppdaterState",
+      "file": "src/ducks/mottatteOpplysninger/actions.js",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/mottatteOpplysninger/operations.jsx",
+          "owner": "oppdaterState",
+          "owner_kind": "function",
+          "lines": [
+            76
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/ducks/lovvalgsperioder/operations.lagre",
+      "file": "src/ducks/lovvalgsperioder/operations.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/datalasting/operations.js",
+          "owner": "lagreAllData",
+          "owner_kind": "const-function",
+          "lines": [
+            184
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel13_x_vedtak/vurderingArtikkel13_x_vedtak.tsx",
+          "owner": "VurderingArtikkel13_x_vedtak",
+          "owner_kind": "function",
+          "lines": [
+            152
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/stegKomponenter/vurderingArtikkel16Vedtak/vurderingArtikkel16Vedtak.tsx",
+          "owner": "VurderingArtikkel16Vedtak",
+          "owner_kind": "function",
+          "lines": [
+            173
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/sider/eu_eøs/vurderutpeking/vurderutpeking.jsx",
+          "owner": "mapDispatchToProps",
+          "owner_kind": "const-function",
+          "lines": [
+            201
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 2
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/felleskomponenter/menypanel/linkgroups/linksBuilder.LinksBuilder.addPerson",
+      "file": "src/felleskomponenter/menypanel/linkgroups/linksBuilder.tsx",
+      "kind": "method",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/menypanel/linkgroups/linkgroupsFactory.tsx",
+          "owner": "LinkGroupsFactory.createLinkGroups",
+          "owner_kind": "method",
+          "lines": [
+            79,
+            90,
+            106,
+            152,
+            160,
+            168,
+            178,
+            203
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/services/modules/tekstblokker.toggleITagliste",
+      "file": "src/services/modules/tekstblokker.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/tekstblokker/tekstblokkerFilter.tsx",
+          "owner": "TekstblokkerFilter",
+          "owner_kind": "function",
+          "lines": [
+            94
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 3
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/felleskomponenter/htmlEditor/placeholderValg.finnPlaceholderTreff",
+      "file": "src/felleskomponenter/htmlEditor/placeholderValg.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/htmlEditor/placeholderValg.tsx",
+          "owner": "treffVedMarkor",
+          "owner_kind": "const-function",
+          "lines": [
+            190
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/placeholderValg.tsx",
+          "owner": "uendretSpan",
+          "owner_kind": "const-function",
+          "lines": [
+            98
+          ],
+          "how": [
+            "call"
+          ]
+        },
+        {
+          "file": "src/felleskomponenter/htmlEditor/placeholderValg.tsx",
+          "owner": "usePlaceholderValg",
+          "owner_kind": "const-function",
+          "lines": [
+            228
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 5
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/sider/eu_eøs/saksbehandling/stegMap/artikkel16_anmodning.Artikkel16Anmodning.behandlingErAvsluttetOgUtlandHarBesvartAnmodning",
+      "file": "src/sider/eu_eøs/saksbehandling/stegMap/artikkel16_anmodning.jsx",
+      "kind": "method",
+      "callers": [
+        {
+          "file": "src/sider/eu_eøs/saksbehandling/stegMap/artikkel16_anmodning.jsx",
+          "owner": "Artikkel16Anmodning.skalArt16SvarstegVaereSynlig",
+          "owner_kind": "method",
+          "lines": [
+            59
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/felleskomponenter/htmlEditor/placeholderValg.formatFor",
+      "file": "src/felleskomponenter/htmlEditor/placeholderValg.tsx",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/htmlEditor/placeholderValg.tsx",
+          "owner": "settInnValg",
+          "owner_kind": "const-function",
+          "lines": [
+            162
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 0
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/ducks/fagsaker/operations.lagNySak",
+      "file": "src/ducks/fagsaker/operations.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/sider/opprettnysak/opprettnysak.tsx",
+          "owner": "mapDispatchToProps",
+          "owner_kind": "const-function",
+          "lines": [
+            79
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/ducks/kontroll/actions.oppdaterKontrollFeil",
+      "file": "src/ducks/kontroll/actions.ts",
+      "kind": "function",
+      "callers": [
+        {
+          "file": "src/ducks/kontroll/operations.ts",
+          "owner": "oppdaterKontrollFeil",
+          "owner_kind": "function",
+          "lines": [
+            11
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 1
+    },
+    {
+      "group": "other",
+      "qualified_name": "src/felleskomponenter/menypanel/linkgroups/linkgroupsBuilder.LinkGroupsBuilder.addFraRegister",
+      "file": "src/felleskomponenter/menypanel/linkgroups/linkgroupsBuilder.tsx",
+      "kind": "method",
+      "callers": [
+        {
+          "file": "src/felleskomponenter/menypanel/linkgroups/linkgroupsFactory.tsx",
+          "owner": "LinkGroupsFactory.createLinkGroups",
+          "owner_kind": "method",
+          "lines": [
+            77,
+            99,
+            114,
+            153,
+            160,
+            166,
+            179,
+            204
+          ],
+          "how": [
+            "call"
+          ]
+        }
+      ],
+      "no_owner_hits": [],
+      "test_hits": 2
+    }
+  ]
+}

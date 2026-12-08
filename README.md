@@ -42,9 +42,15 @@ bun run dev                           # …or in watch mode (auto-reload on edit
 
 ### Indexing pipeline
 
-**TypeScript names.** A top-level TypeScript (or `.js`/`.jsx`) symbol's `package_name` is its module: the file path from the repo root, extension stripped, every other `.` replaced by `_` (`src/hooks/useCallbackState`, `src/x/foo_test`). Its qualified name is `<module>.<name>` (`src/hooks/useCallbackState.useAsyncCallbackState`), and a class member's is `<module>.<Class>.<member>`. Top-level `const`/`let`/`var` bound to an arrow function or function expression is stored as kind `function`, and a field bound to one in a class declaration as kind `method`. An arrow or function expression bound to a `const` inside a function is not a symbol, nor is an arrow field of a class expression, an anonymous `export default class` or an `abstract class`; an arrow field of a class declared inside a function is a method of that (local) class. An `abstract class` is not stored as a class: its ordinary methods are stored as methods with no parent (`<module>.<method>`). A declaration inside a function, arrow, function expression or method body (`function helper() {}` in a component) is stored as local (`is_local`), as in Java and Kotlin; its qualified name still has the module prefix. TypeScript has no call graph yet.
+**TypeScript names.** A top-level TypeScript (or `.js`/`.jsx`) symbol's `package_name` is its module: the file path from the repo root, extension stripped, every other `.` replaced by `_` (`src/hooks/useCallbackState`, `src/x/foo_test`). Its qualified name is `<module>.<name>` (`src/hooks/useCallbackState.useAsyncCallbackState`), and a class member's is `<module>.<Class>.<member>`. Top-level `const`/`let`/`var` bound to an arrow function or function expression is stored as kind `function`, and a field bound to one in a class declaration as kind `method`. An arrow or function expression bound to a `const` inside a function is not a symbol, nor is an arrow field of a class expression, an anonymous `export default class` or an `abstract class`; an arrow field of a class declared inside a function is a method of that (local) class. An `abstract class` is not stored as a class: its ordinary methods are stored as methods with no parent (`<module>.<method>`). A declaration inside a function, arrow, function expression or method body (`function helper() {}` in a component) is stored as local (`is_local`), as in Java and Kotlin; its qualified name still has the module prefix. TypeScript calls are described under **TypeScript calls** below.
 
 **TypeScript imports and exports.** Java resolves an import by its dotted name; TypeScript resolves it by file. Phase 1 stores each TypeScript file's import bindings (`ci_ts_imports`: named, default, namespace, aliased, type-only) and exports (`ci_ts_exports`: declarations, `export { X }`, `export default X`, `export … from`, `export * from`, `export * as X from`). Phase 2, before the call graph, rebuilds `ci_ts_bindings` for the whole repo: each import binding (`role = 'import'`, `name` = the local name) and each name a module exports (`role = 'export'`, `export *` expanded, `default` not passed on) maps to a symbol (`target_symbol_id`) or, for a namespace (`import * as X`, `export * as X`, `export { X }` of a namespace import), a module (`target_file_id`). A relative specifier resolves as `moduleResolution: bundler` does: the exact file, then `.ts`, `.tsx`, `.js`, `.jsx`, then `index.*` (a `.js` specifier also matches the `.ts` beside it; a directory specifier such as `./x/`, `.` or `..` matches only `index.*`); re-exports are followed at most 5 hops. An explicit export wins over `export *`. A name that one `export *` source exports resolves through that source only, even when that source's export of it does not resolve (a package, a missing file, a cycle); a name that two or more sources export is ambiguous and stays unresolved unless every one of them reaches the same symbol or module; one whose path fails, the hop limit included, beside one that reaches a target makes the name ambiguous, and when none reaches a target the first source's failure stands. An `export * from` a package or a missing file provides no names. A default export `hoc(X)` or `hoc(…)(X)` resolves to `X` when `X` is a symbol of the same file. Only resolved names have a row. Unresolved: package and alias specifiers, asset imports, and names whose declaration is not a stored symbol (non-function `const`s, HOC-wrapped consts such as `connect(…)(…)`, `forwardRef(…)`, `createSelector(…)`, an object literal default export). No `imports` edges are created for TypeScript. A member chain `Api.Trygdeavgift.hentX` resolves by looking up `Api` as an import of the file, then each further step as an export of the module the previous step named.
+
+**TypeScript calls.** Phase 1 stores each call and each JSX use (`<Foo />`, `<Nav.Alert>`; not an intrinsic element such as `<div>`) as a call site whose callee is a member chain: `useX(…)` (no receiver), `this.m()`, `Api.Trygdeavgift.hentX(…)` (receiver `Api.Trygdeavgift`). A site belongs to the outermost stored function, method or constructor around it, as for Java and Kotlin (see below): a top-level function, a top-level `const`/`let`/`var` arrow or function expression, a class or object-literal method, or a class-field arrow. Module-level code has no owner, so calls in a module-level JSX constant (`const Melding = <Nav.Alert>…`), in the arguments of a top-level `forwardRef(…)`, `createSelector(…)` or `connect(…)`, and in vitest `describe`/`it` callbacks are not stored; most test-file calls are dropped that way. Module-level `X.p = Y` assignments with identifiers on both sides (`Table.DataCell = DataCell`) go to `ci_ts_static_props`.
+
+Phase 2 resolves TypeScript sites in memory from `ci_ts_bindings`, not through the Java/Kotlin lookup (`insertTsCallEdges` in `src/indexer/ts-call-resolver.ts`). The chain's first identifier is the file's import binding of that name (resolution `static`), else a top-level function or class of the same file (`local`); TypeScript has no implicit `this`, so a receiverless call never looks in the caller's class. Each further step from a module (a namespace) takes the name the module exports, so `<Nav.Alert>`, `Utils.dato.f()` and `Api.Behandlinger.behandling.hentBehandling()` resolve through barrels that re-export namespaces. A step from a symbol resolves only through a static property assignment in the symbol's file to a top-level function or class of that file (`<Nav.Table.DataCell>` → `DataCell`); otherwise the site stays unresolved and never falls back to a prefix of its chain (no edge to `Table`). Any step makes the resolution `chain`. `this.m()` resolves to the method or arrow field `m` declared directly in the caller's class (`local`), a static one when the caller is static (`static` keyword) and an instance one when it is not, only where `this` is that class: in a method, accessor, constructor or arrow field of a class declaration, or an arrow inside one. It stays unresolved where something else binds `this`: an object literal's method (stored as a local symbol, so never a class member, also inside a class field initializer), a non-arrow `function` or generator, a method of a class expression or abstract class, a plain field initializer and a static block (no member of the class owns their calls). An inherited `m` does not resolve. Two sites on one line reaching one target give one edge tagged `static`, else `local`, else `chain`. The end must be a function, method or class. Unresolved: a head that a parameter or local declaration around the call declares (`setX()` from `useState`, a callback prop), calls on any other variable or expression (no type inference), package imports (React, redux, `@navikt/ds-react`) and vite aliases, members of a class reached by name (`Foo.bar()` without a static property assignment), and `new X()`. TypeScript `extends`/`implements` is not read. The index log prints the TypeScript site count with resolved sites by resolution and unresolved ones by reason.
+
+What `symbol_context` and `impact` give for TypeScript: the callers are the functions, methods and class-field arrows that call or render the symbol through an import, a namespace chain or the same file, from the top-level functions and class members of any file, test files' top-level helpers included. Callers in module-level code and in test `describe`/`it` callbacks are missing, as are calls through a variable, a destructured value or a prop.
 
 ```mermaid
 flowchart TD
@@ -57,8 +63,8 @@ flowchart TD
         F --> G[Store in ci_symbols]
         F --> H[Store imports in ci_import_map]
         F --> T[Store TS imports/exports in ci_ts_imports + ci_ts_exports]
-        E --> J[Extract call expressions + inheritance]
-        J --> P[Store in ci_call_sites + ci_inheritance_refs]
+        E --> J[Extract call expressions, JSX uses + inheritance]
+        J --> P[Store in ci_call_sites + ci_inheritance_refs + ci_ts_static_props]
     end
 
     subgraph "Phase 2: Edges (whole repo)"
@@ -68,7 +74,7 @@ flowchart TD
         U --> K
         P --> K[Rebuild inheritance edges]
         K --> R[Rebuild overrides edges]
-        R --> L[Rebuild call edges]
+        R --> L[Rebuild call edges; TS calls through ci_ts_bindings]
         I --> M[Store in ci_edges]
         L --> M
     end
@@ -90,6 +96,7 @@ erDiagram
     ci_files ||--o{ ci_ts_exports : exports
     ci_files ||--o{ ci_ts_bindings : binds
     ci_symbols ||--o{ ci_ts_bindings : target
+    ci_files ||--o{ ci_ts_static_props : assigns
     ci_files ||--o{ ci_call_sites : contains
     ci_files ||--o{ ci_inheritance_refs : contains
     ci_symbols ||--o{ ci_call_sites : calls_from
@@ -210,6 +217,14 @@ erDiagram
         uuid target_symbol_id FK
         uuid target_file_id FK
     }
+
+    ci_ts_static_props {
+        uuid file_id FK
+        text object_name
+        text property_name
+        text value_name
+        int line
+    }
 ```
 
 Phase 2 runs whenever a file changed or was removed. It deletes every `calls`, `extends`, `implements` and `overrides` edge in the repo and rebuilds them from `ci_call_sites`, `ci_inheritance_refs` and the symbols in one transaction, so an incremental reindex keeps edges from unchanged files into changed ones. It also rewrites `ci_class_ancestors` (each class with every ancestor, itself included), which `impact` reads for dispatch.
@@ -226,7 +241,7 @@ An `overrides` edge runs from each method to every ancestor method of the same n
 
 After every other call, two receiver kinds resolve through a symbol's `declared_type`, read in the declaring file (its imports, package and member types): a chain, through each target its receiver step resolved to (a method's return type; for a navigation step, a member property's type or a Java getter `getB()`'s return type), stopping after one hop; and an identifier nothing in the file's scope declares, through the nearest non-private property of that name in the caller class's supertypes (an inherited `lateinit var` in a base test class). A property declared inside a callable, `init` block, lambda or object literal is never a member property. Each class a receiver step resolved to narrows its own candidates, and all of them keep their edges.
 
-Each `calls` edge records how it resolved in `ci_edges.resolution`: `local` (no receiver or `this`), `static` (a class name), `typed` (a variable, inherited property or scope-function receiver with a declared type), `chain` (a one-hop chain) or `super`; two calls on one line to one target keep the strongest (`typed`, `static`, `local`, `chain`, then `super`). `ci_edges.receiver_class_id` holds the class the call was looked up in (the receiver's static type), NULL when the calls on that line disagree or for a top-level or extension function. `resolution` and `receiver_class_id` are NULL for `extends`, `implements`, `overrides` and `imports` edges. Other receivers produce no edge.
+Each `calls` edge records how it resolved in `ci_edges.resolution`: `local` (no receiver or `this`), `static` (a class name), `typed` (a variable, inherited property or scope-function receiver with a declared type), `chain` (a one-hop chain) or `super`; for TypeScript, `static` is an import, `local` the same file or `this`, and `chain` a namespace or static-property step. Two calls on one line to one target keep the strongest (`typed`, `static`, `local`, `chain`, then `super`). `ci_edges.receiver_class_id` holds the class the call was looked up in (the receiver's static type), NULL when the calls on that line disagree or for a top-level or extension function. `resolution` and `receiver_class_id` are NULL for `extends`, `implements`, `overrides` and `imports` edges. Other receivers produce no edge.
 
 #### Known limits
 
@@ -466,6 +481,10 @@ Tested on the Melosys multi-repo stack:
 
 The report scores the depth-1 `impact` result, with raw incoming `calls` edges as a second column. It matches each fixture symbol to one overload by file, parameter count, then the IntelliJ parameter types against `ci_symbols.param_types`; only when that leaves several does it score their union, with a note. It matches a caller by file path and method name, and splits production callers from test callers (`/src/test/`). Callers that are not functions, such as property initializers, are excluded and counted. The script warns when the index's `last_commit` differs from the fixture's `commit`. It exits 0 after a report, whatever the scores, and when no fixture exists; it exits 1 on a malformed fixture, a repo that is not indexed, or a database error.
 
+#### TypeScript callers
+
+`bun run eval:ts-callers [fixture.json] [--repo <name>]` scores TypeScript callers against the TypeScript compiler's language service. The default fixture, `eval/fixtures/melosys-web-callers.json`, was built at melosys-web `ff132e167` with `bun scripts/build-ts-callers-fixture.ts <repo-path>` (`--out`, `--repo`, `--seed`). The builder loads every file yggdrasil indexes into a language service with no `node_modules` (package imports stay unresolved, relative ones resolve) and picks 40 symbols with a fixed seed: 10 hooks, 10 components (3 reached as `<Nav.X>`, 2 wrapped by a default `connect(…)(X)`/`connector(X)`), 10 functions reached as `Api.X.f` or `Utils.x.f`, and 10 other functions or class methods, each with at least one production caller. A symbol's expected callers are its `findReferences` hits in call position or as a JSX opening or self-closing tag in non-test files (`*.test.*`, `*.spec.*`), keyed by (file, owner); for a wrapped component, the default export's hits are added. The owner follows the stored rule (`scripts/ts-oracle.ts`), and hits with no owner are listed apart in the fixture. The eval runs the real `symbol_context` handler for each symbol and prints recall and precision overall and per group, then every miss and false positive.
+
 ## Configuration
 
 ### repos.json
@@ -560,6 +579,8 @@ src/
 │   ├── ast-utils.ts          Shared AST helpers
 │   ├── import-resolver.ts    Resolve imports → edges; TS imports/exports → ci_ts_bindings
 │   ├── call-graph.ts         Extract calls (receiver kind, receiver type, arg count) + inheritance
+│   ├── ts-calls.ts           TypeScript call sites + JSX uses as member chains; static property assignments
+│   ├── ts-call-resolver.ts   TypeScript calls edges through ci_ts_bindings
 │   └── edge-resolver.ts      Store call sites; rebuild call/inheritance edges repo-wide
 ├── search/
 │   ├── hybrid-search.ts      RRF over FTS + semantic + name

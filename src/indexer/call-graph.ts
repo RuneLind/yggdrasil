@@ -4,6 +4,7 @@ import { CONTAINER_KINDS, normalizeTypeName } from "./symbol-extractor.ts";
 import { canonicalType } from "./overloads.ts";
 import { nodeText, walkTree, findNamedChild } from "./ast-utils.ts";
 import { extractJavaCalls, extractKotlinCalls, type ExtractedCall } from "./scope-walk.ts";
+import { extractTsCalls, extractTsStaticProperties, type TsStaticProperty } from "./ts-calls.ts";
 import type { Node as SyntaxNode } from "web-tree-sitter";
 
 export { classifyReceiver, type ExtractedCall, type ReceiverKind } from "./scope-walk.ts";
@@ -48,6 +49,8 @@ export function typeArguments(text: string): (string | null)[] {
 export interface CallGraphResult {
   calls: ExtractedCall[];
   inheritance: ExtractedInheritance[];
+  /** TypeScript: module-level `X.p = Y` assignments, for member steps past a symbol. */
+  tsStaticProperties?: TsStaticProperty[];
 }
 
 interface CallGraphAdapter {
@@ -65,13 +68,15 @@ interface CallGraphAdapter {
 // SupportedLanguage but has no extractor surfaces as a logged gap below, instead of
 // silently indexing symbols with a permanently empty call graph.
 //
-// TypeScript/tsx are deliberately absent: a useful TS call graph also needs TS import
-// resolution (module-specifier parsing + relative-path resolution), which is a separate
-// piece of work — see the review follow-ups (#18). Until that lands, TS files index
-// their symbols and the warning below makes the missing edges explicit.
+// TypeScript/tsx store call sites and JSX uses only: `extends`/`implements` is not read
+// for them, and their sites resolve through ci_ts_bindings (insertTsCallEdges), not the
+// Java/Kotlin lookup.
+const tsAdapter: CallGraphAdapter = { extractCalls: extractTsCalls, extractInheritance: () => {} };
 const CALL_GRAPH_ADAPTERS: Partial<Record<SupportedLanguage, CallGraphAdapter>> = {
   java: { extractCalls: extractJavaCalls, extractInheritance: extractJavaInheritance },
   kotlin: { extractCalls: extractKotlinCalls, extractInheritance: extractKotlinInheritance },
+  typescript: tsAdapter,
+  tsx: tsAdapter,
 };
 
 const warnedMissingExtractor = new Set<SupportedLanguage>();
@@ -105,6 +110,9 @@ export function extractCallGraph(
 
   adapter.extractCalls(tree.rootNode, source, calls);
   adapter.extractInheritance(tree.rootNode, source, extraction, inheritance);
+  if (lang === "typescript" || lang === "tsx") {
+    return { calls, inheritance, tsStaticProperties: extractTsStaticProperties(tree!.rootNode, source) };
+  }
 
   return { calls, inheritance };
 }

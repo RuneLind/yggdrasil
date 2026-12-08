@@ -1,5 +1,9 @@
 import { describe, test, expect, spyOn, beforeAll } from "bun:test";
 import { extractCallGraph, resetMissingExtractorWarnings } from "../src/indexer/call-graph.ts";
+import type { SupportedLanguage } from "../src/indexer/parser.ts";
+
+const PYTHON = "python" as SupportedLanguage;
+const RUBY = "ruby" as SupportedLanguage;
 
 /**
  * Rank 12: a language declared SupportedLanguage but missing a call extractor used to
@@ -7,12 +11,9 @@ import { extractCallGraph, resetMissingExtractorWarnings } from "../src/indexer/
  * if/else with no else). The table-driven dispatch now returns empty AND logs a warning
  * once per language, so the gap is visible instead of silent.
  *
- * TypeScript/tsx are intentionally without an extractor (pending TS import resolution,
- * review follow-up #18) — that's the path exercised here. The early return happens
- * before the tree is touched, so a stub tree is fine.
- *
- * Integration files that index TypeScript fixtures in the same process also drive it, so
- * the warn-once dedup set is cleared first.
+ * Every SupportedLanguage has an extractor since TypeScript got one, so the path is
+ * exercised with names cast to SupportedLanguage. The early return happens before the
+ * tree is touched, so a stub tree is fine. The warn-once dedup set is cleared first.
  */
 describe("extractCallGraph language dispatch", () => {
   beforeAll(() => resetMissingExtractorWarnings());
@@ -23,14 +24,14 @@ describe("extractCallGraph language dispatch", () => {
       const stubTree = {} as Parameters<typeof extractCallGraph>[1];
       const extraction = { symbols: [] } as unknown as Parameters<typeof extractCallGraph>[3];
 
-      const r1 = extractCallGraph("const x = 1;", stubTree, "typescript", extraction);
-      const r2 = extractCallGraph("const y = 2;", stubTree, "typescript", extraction);
+      const r1 = extractCallGraph("x = 1", stubTree, PYTHON, extraction);
+      const r2 = extractCallGraph("y = 2", stubTree, PYTHON, extraction);
 
       expect(r1).toEqual({ calls: [], inheritance: [] });
       expect(r2).toEqual({ calls: [], inheritance: [] });
 
-      const tsWarnings = warn.mock.calls.filter((c) => String(c[0]).includes("'typescript'"));
-      expect(tsWarnings.length).toBe(1);
+      const pyWarnings = warn.mock.calls.filter((c) => String(c[0]).includes("'python'"));
+      expect(pyWarnings.length).toBe(1);
     } finally {
       warn.mockRestore();
     }
@@ -42,10 +43,10 @@ describe("extractCallGraph language dispatch", () => {
       const stubTree = {} as Parameters<typeof extractCallGraph>[1];
       const extraction = { symbols: [] } as unknown as Parameters<typeof extractCallGraph>[3];
 
-      extractCallGraph("<div/>", stubTree, "tsx", extraction);
+      extractCallGraph("x = 1", stubTree, RUBY, extraction);
 
-      const tsxWarnings = warn.mock.calls.filter((c) => String(c[0]).includes("'tsx'"));
-      expect(tsxWarnings.length).toBe(1);
+      const rubyWarnings = warn.mock.calls.filter((c) => String(c[0]).includes("'ruby'"));
+      expect(rubyWarnings.length).toBe(1);
     } finally {
       warn.mockRestore();
     }
