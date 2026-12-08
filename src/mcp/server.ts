@@ -12,6 +12,7 @@ import { analyzeTicket } from "../search/analyze-ticket.ts";
 import { findSymbolByQualifiedName, findSymbolsByShortName, getSymbolsByFile, type CiSymbol } from "../db/symbols.ts";
 import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
 import { edgeBuckets } from "../search/symbol-context.ts";
+import { CONTAINER_KINDS } from "../indexer/symbol-extractor.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
 import { dbTlsNotes, sql } from "../db/connection.ts";
 import { tlsLogLine } from "../db/postgres-connection.ts";
@@ -244,12 +245,25 @@ function textResponse(text: string) {
 }
 
 const SHORT_NAME_NOTE = "several symbols match; call symbol_context again with one qualified_name";
+const ONE_NAME_MATCH_NOTE =
+  "one symbol matches by name only, not by the qualified-name suffix; call symbol_context again with its qualified_name";
+
+/**
+ * The matches with each constructor whose class is also a match left out: a Java class
+ * `p.Svc` and its constructors `p.Svc.Svc` all end with `Svc`. Null when the list is cut
+ * at the limit.
+ */
+function withoutOwnConstructors<T extends CiSymbol>(matches: T[], total: number): T[] | null {
+  if (matches.length < total) return null;
+  const containers = new Set(matches.filter((m) => CONTAINER_KINDS.has(m.kind)).map((m) => m.id));
+  return matches.filter((m) => !(m.kind === "constructor" && m.parent_id !== null && containers.has(m.parent_id)));
+}
 
 /**
  * symbol_context: the symbol with exactly `qualified_name` (the first of several), else
  * the short-name fallback (findSymbolsByShortName): one suffix match, or one name match
- * for a query without a `.`, answers with its context; several answer with candidates
- * and no context, so a short name never silently picks one.
+ * for a query without a `.`, answers with its context (a class counts once with its own
+ * constructors); otherwise candidates and no context, so a short name never silently picks one.
  */
 export async function symbolContextTool(args: { qualified_name: string; repo?: string }) {
   const { qualified_name, repo } = args;
@@ -258,8 +272,9 @@ export async function symbolContextTool(args: { qualified_name: string; repo?: s
   if (!target) {
     const short = await findSymbolsByShortName(qualified_name, repo);
     if (!short) return textResponse(`No symbol found matching: ${qualified_name}`);
-    const single = short.total === 1 && (short.matchedBy === "suffix" || !qualified_name.includes("."));
-    if (single) target = short.symbols[0];
+    const hits = withoutOwnConstructors(short.symbols, short.total);
+    const single = hits?.length === 1 && (short.matchedBy === "suffix" || !qualified_name.includes("."));
+    if (single) target = hits[0];
     else {
       const linked = await attachLinks(short.symbols);
       return jsonResponse({
@@ -271,7 +286,7 @@ export async function symbolContextTool(args: { qualified_name: string; repo?: s
           ...(c.github_url ? { commit: c.commit, github_url: c.github_url } : {}),
         })),
         total: short.total,
-        note: SHORT_NAME_NOTE,
+        note: short.total === 1 ? ONE_NAME_MATCH_NOTE : SHORT_NAME_NOTE,
       });
     }
   }
@@ -329,9 +344,10 @@ server.tool(
 server.tool(
   "symbol_context",
   "Get full context for a symbol: callers, callees, inheritance, overrides (ancestor methods it overrides) and overridden_by (its implementations), file location. " +
-    "Pass a qualified name (a TypeScript one is `<file path without extension>.<name>`, e.g. `src/hooks/useFoo.useFoo`). " +
-    "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment: " +
-    "one such match (a name match only for a name without a `.`) returns that symbol's context; several return JSON `candidates` (at most 10, with `total`) and no context — call again with one candidate's qualified_name. " +
+    "Pass a qualified name. A TypeScript one is `<module>.<name>`, a class member's `<module>.<Class>.<member>`, where the module is the file path from the repo root without its extension and with every other `.` replaced by `_` (e.g. `src/hooks/useFoo.useFoo`). " +
+    "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment. " +
+    "One suffix match, or one name match for a query without a `.`, returns that symbol's context; a class matched together with its own constructors counts as one match on the class. " +
+    "Otherwise it returns JSON `candidates` (at most 10, with `total` and a `note`) and no context: several matches, or a query with a `.` whose one match is by name only (a one-element list). Call again with a candidate's qualified_name. " +
     "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
   {
     qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),

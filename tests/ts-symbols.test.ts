@@ -3,15 +3,15 @@ import { initParser, loadLanguage, parseSource, extensionToLanguage, type Suppor
 import { extractSymbols, buildQualifiedNames, tsModuleName } from "../src/indexer/symbol-extractor.ts";
 import { classifyArchetype } from "../src/search/archetype.ts";
 
-/** `kind qualified_name` for every extracted symbol, in source order. */
-async function qualified(lang: SupportedLanguage, path: string, source: string): Promise<string[]> {
+/** `kind qualified_name` (plus ` local` with `showLocal`) for every extracted symbol, in source order. */
+async function qualified(lang: SupportedLanguage, path: string, source: string, showLocal = false): Promise<string[]> {
   await initParser();
   const language = await loadLanguage(lang);
   const tree = parseSource(source, language)!;
   try {
     const result = extractSymbols(source, tree, lang, language, path);
     const names = buildQualifiedNames(result);
-    return result.symbols.map((s, i) => `${s.kind} ${names[i]}`);
+    return result.symbols.map((s, i) => `${s.kind} ${names[i]}${showLocal && s.isLocal ? " local" : ""}`);
   } finally {
     tree.delete();
   }
@@ -49,6 +49,50 @@ describe("TypeScript symbols", () => {
       "method src/a/mod.K.h",
       "method src/a/mod.K.m",
       "interface src/a/mod.Props",
+    ]);
+  });
+
+  test("declarations in an arrow, function expression, method or generator body are local, as in a function", async () => {
+    const got = await qualified("tsx", "src/p.tsx", [
+      "export const Comp = () => { function helper() {} class Inner {} interface I {} };",
+      "export const fe = function () { function h2() {} };",
+      "function outer() { function h3() {} }",
+      "class C { m() { function h4() {} } }",
+      "function* gen() { function h5() {} }",
+      "function helper() {}",
+    ].join("\n"), true);
+    expect(got).toEqual([
+      "function src/p.Comp",
+      "function src/p.helper local",
+      "class src/p.Inner local",
+      "interface src/p.I local",
+      "function src/p.fe",
+      "function src/p.h2 local",
+      "function src/p.outer",
+      "function src/p.h3 local",
+      "class src/p.C",
+      "method src/p.C.m",
+      "function src/p.C.h4 local",
+      "function src/p.h5 local",
+      "function src/p.helper",
+    ]);
+  });
+
+  test("a class-field arrow is a method only in a stored, non-local class declaration", async () => {
+    const got = await qualified("tsx", "src/a/cls.tsx", [
+      "const K = class { kh = () => 1; };",
+      "export default class { dh = () => 2; }",
+      "function f() { class L { lh = () => 3; } }",
+      "export const g = () => { class M { mh = () => 4; } };",
+      "class N { nh = () => 5; }",
+    ].join("\n"), true);
+    expect(got).toEqual([
+      "function src/a/cls.f",
+      "class src/a/cls.L local",
+      "function src/a/cls.g",
+      "class src/a/cls.M local",
+      "class src/a/cls.N",
+      "method src/a/cls.N.nh",
     ]);
   });
 

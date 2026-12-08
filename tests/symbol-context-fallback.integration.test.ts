@@ -73,6 +73,10 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
     const r = await call(`nowhere.${FN}`, a.name) as Reply;
     expect(r.symbol).toBeUndefined();
     expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`src/hooks/${FN}.${FN}`]);
+    expect(r.total).toBe(1);
+    expect(r.note).toBe(
+      "one symbol matches by name only, not by the qualified-name suffix; call symbol_context again with its qualified_name",
+    );
   });
 
   test("the repo filter applies; without it both repos' matches are candidates, by repo", async () => {
@@ -87,5 +91,39 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
   test("no match, and LIKE wildcards are literal", async () => {
     expect(await call("noSuchYggSymbol", a.name)).toBe("No symbol found matching: noSuchYggSymbol");
     expect(await call(`${FN.slice(0, -1)}_`, a.name)).toBe(`No symbol found matching: ${FN.slice(0, -1)}_`);
+  });
+});
+
+// A Java class's constructor shares its suffix (`p.Svc` and `p.Svc.Svc`).
+const SVC = "YggCtorFallbackService";
+const MIX = "YggCtorFallbackMixed";
+
+describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its constructors", () => {
+  let j: FixtureRepo;
+
+  beforeAll(async () => {
+    j = await createFixtureRepo({
+      [`src/main/java/p/q/${SVC}.java`]:
+        `package p.q;\npublic class ${SVC} {\n  public ${SVC}(int x) {}\n  public ${SVC}(String s) {}\n  void run() {}\n}\n`,
+      [`src/main/java/p/q/${MIX}.java`]: `package p.q;\npublic class ${MIX} {\n  public ${MIX}() {}\n}\n`,
+      [`src/main/kotlin/r/Mixed.kt`]: `package r\n\nfun ${MIX}(): Int = 1\n`,
+    });
+  });
+
+  afterAll(async () => {
+    await j?.cleanup();
+  });
+
+  test("the class's simple name answers with the class's context, not its constructors as candidates", async () => {
+    const r = await call(SVC, j.name) as Reply;
+    expect(r.candidates).toBeUndefined();
+    expect(r.symbol).toMatchObject({ qualified_name: `p.q.${SVC}`, kind: "class" });
+  });
+
+  test("a match besides the class and its constructors keeps the candidate list", async () => {
+    const r = await call(MIX, j.name) as Reply;
+    expect(r.symbol).toBeUndefined();
+    expect(r.total).toBe(3);
+    expect(r.note).toBe("several symbols match; call symbol_context again with one qualified_name");
   });
 });

@@ -162,6 +162,8 @@ export function extractSymbols(
       // The whole `const x = …` statement when it declares only x, for its signature.
       patternNode = decl.namedChildren.filter((c) => c?.type === "variable_declarator").length === 1 ? decl : constFunction;
     }
+    const fieldMethod = captures.get("field_method");
+    if (fieldMethod && !inStoredClassDeclaration(fieldMethod)) continue;
     const nameNode = captures.get("name");
 
     // Package declarations
@@ -270,7 +272,22 @@ const LOCAL_SCOPES: ReadonlySet<string> = new Set([
   // Java
   "method_declaration", "constructor_declaration", "lambda_expression", "object_creation_expression",
   "static_initializer", "block",
+  // TypeScript (and function_declaration above)
+  "arrow_function", "function_expression", "generator_function", "generator_function_declaration",
+  "method_definition", "class_static_block",
 ]);
+
+/**
+ * A TypeScript class field's class is a `class_declaration` outside any local scope, so the
+ * field is stored as that class's method; a field of a class expression, an anonymous
+ * `export default class` or a class declared in a function body is not stored.
+ */
+function inStoredClassDeclaration(field: SyntaxNode): boolean {
+  const cls = field.parent?.type === "class_body" ? field.parent.parent : null;
+  if (cls?.type !== "class_declaration") return false;
+  for (let n = cls.parent; n; n = n.parent) if (LOCAL_SCOPES.has(n.type)) return false;
+  return true;
+}
 
 /**
  * Whether anything between `node` and its parent container's node (or the root) makes the
