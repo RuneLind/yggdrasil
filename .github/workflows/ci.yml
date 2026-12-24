@@ -70,3 +70,6 @@ jobs:
         env:
           YGGDRASIL_INTEGRATION_TESTS: "1"
           YGGDRASIL_OFFLINE_MODELS: "1"
+      # The package's default cache: filled only by a process that missed the two model settings.
+      - name: Check that no test downloaded the embedding model
+        run: test ! -e node_modules/@xenova/transformers/.cache

@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
+import { childEnv } from "./helpers/child-env.ts";
 
 /**
  * scripts/nais-entrypoint.ts end to end, against a freshly created database.
@@ -32,14 +33,6 @@ function freePort(): number {
   const port = s.port!;
   s.stop(true);
   return port;
-}
-
-function childEnv(extra: Record<string, string>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined && k !== "DATABASE_URL" && k !== "DB_URL" && !k.startsWith("YGGDRASIL_")) env[k] = v;
-  }
-  return { ...env, ...extra };
 }
 
 async function withDb<T>(url: string, fn: (sql: ReturnType<typeof openPostgres>["sql"]) => Promise<T>): Promise<T> {
