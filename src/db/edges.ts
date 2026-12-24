@@ -58,6 +58,13 @@ export interface EdgeNeighbor {
   end_line?: number;
 }
 
+/**
+ * The order of a symbol's edges `e` with their neighbours `s` in files `f`. By content, as
+ * ids are new after every re-extract; `COLLATE "C"`, so every database gives the same order.
+ */
+const edgeOrder = () => sql`
+  ORDER BY s.qualified_name COLLATE "C", f.path COLLATE "C", e.line, e.kind, s.start_line, e.id`;
+
 export async function getIncomingEdges(symbolId: string): Promise<EdgeNeighbor[]> {
   return sql`
     SELECT e.source_id AS symbol_id, e.kind, s.name, s.qualified_name, f.path as file_path, r.name as repo_name,
@@ -67,6 +74,7 @@ export async function getIncomingEdges(symbolId: string): Promise<EdgeNeighbor[]
     JOIN ci_files f ON f.id = s.file_id
     JOIN ci_repos r ON r.id = f.repo_id
     WHERE e.target_id = ${symbolId}
+    ${edgeOrder()}
   `;
 }
 
@@ -79,6 +87,7 @@ export async function getOutgoingEdges(symbolId: string): Promise<EdgeNeighbor[]
     JOIN ci_files f ON f.id = s.file_id
     JOIN ci_repos r ON r.id = f.repo_id
     WHERE e.source_id = ${symbolId}
+    ${edgeOrder()}
   `;
 }
 
