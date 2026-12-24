@@ -1,4 +1,4 @@
-import { sql } from "../db/connection.ts";
+import { inTransaction, sql } from "../db/connection.ts";
 import type postgres from "postgres";
 import { CONTAINER_KINDS } from "./symbol-extractor.ts";
 import type { CallGraphResult } from "./call-graph.ts";
@@ -152,7 +152,9 @@ export interface RebuildResult {
  * (insertTsCallEdges), so rebuildTsBindings must run first.
  */
 export async function rebuildEdges(repoId: string): Promise<RebuildResult> {
-  return sql.begin(async (tx) => {
+  return inTransaction(async () => {
+    const tx = sql;
+    // Both settings last until the transaction ends: in an index run, a few more updates.
     await tx`SET LOCAL work_mem = '64MB'`;
     // JIT compilation costs more than these queries run (measured on melosys-api).
     await tx`SET LOCAL jit = off`;
@@ -169,7 +171,7 @@ export async function rebuildEdges(repoId: string): Promise<RebuildResult> {
   });
 }
 
-type Tx = postgres.TransactionSql<Record<string, unknown>>;
+type Tx = typeof sql;
 
 /** Bounds the supertype and enclosing-class walks; inheritance cycles in broken code would otherwise loop. */
 const MAX_HIERARCHY_DEPTH = 10;

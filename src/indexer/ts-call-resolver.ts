@@ -1,4 +1,4 @@
-import type postgres from "postgres";
+import type { sql } from "../db/connection.ts";
 
 /**
  * TypeScript `calls` edges from ci_call_sites, resolved through ci_ts_bindings: no type
@@ -168,7 +168,7 @@ export function resolveTsCalls(input: TsCallInput): TsCallOutput {
   return out;
 }
 
-type Tx = postgres.TransactionSql<Record<string, unknown>>;
+type Tx = typeof sql;
 
 export const TS_LANGUAGES = ["typescript", "tsx"];
 

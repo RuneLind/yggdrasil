@@ -13,7 +13,7 @@ import {
 } from "../db/files.ts";
 import { githubBaseFor } from "../github-links.ts";
 import { insertSymbolsBatch, updateSymbolParents, getRepoSymbolCount } from "../db/symbols.ts";
-import { sql } from "../db/connection.ts";
+import { inTransaction, sql } from "../db/connection.ts";
 import type { RepoConfig } from "../config.ts";
 
 /**
@@ -67,21 +67,130 @@ export interface IndexOptions {
   full?: boolean;
   /** Skip embedding generation (e.g. for fast iteration during development). */
   skipEmbeddings?: boolean;
-  /** Test seam: awaited after Phase 1 has written every changed file's symbols. */
+  /** While another session indexes the repo: wait for it (default), or skip the run and return null. */
+  ifLocked?: "wait" | "skip";
+  /** Test seam: awaited inside the run's transaction, after Phase 1 has written every changed file's symbols. */
   afterExtract?: () => Promise<void>;
 }
 
-/** Index a repository — full or incremental based on content hashes. */
-export async function indexRepo(
-  config: RepoConfig,
-  options: IndexOptions = {},
-): Promise<IndexResult> {
+/** Extracted files after which a run refreshes the planner's statistics, to replan its own per-file queries. */
+const ANALYZE_AFTER_FILES: ReadonlySet<number> = new Set([50, 500]);
+/** A run with at least this many changed files refreshes them again before it rebuilds the edges. */
+const ANALYZE_BEFORE_EDGES_FROM = 50;
+const ANALYZE_WAIT_LOG_MS = 2_000;
+
+/** Every table an index run writes, in the one order each run locks them in, so two runs cannot deadlock. */
+const INDEX_TABLES = [
+  "ci_repos", "ci_files", "ci_symbols", "ci_edges", "ci_import_map", "ci_call_sites", "ci_inheritance_refs",
+  "ci_class_ancestors", "ci_ts_imports", "ci_ts_exports", "ci_ts_bindings", "ci_ts_static_props",
+].join(", ");
+
+/**
+ * Give the planner statistics on the rows this transaction has written: autovacuum sees
+ * them only after the commit, and without them the edge rebuild of a large first index
+ * writes temporary files until the disk is full. The tables stay locked against another
+ * run's ANALYZE until the commit, so large runs of different repos go one after the
+ * other. The LOCK takes the same lock as ANALYZE; it is apart to time the wait alone.
+ */
+async function analyzeIndexTables(repoName: string): Promise<void> {
+  const start = performance.now();
+  await sql.unsafe(`LOCK TABLE ${INDEX_TABLES} IN SHARE UPDATE EXCLUSIVE MODE`);
+  const waited = performance.now() - start;
+  if (waited > ANALYZE_WAIT_LOG_MS) {
+    console.log(`[yggdrasil] ${repoName} waited ${Math.round(waited)}ms for another large index run to finish`);
+  }
+  await sql.unsafe(`ANALYZE ${INDEX_TABLES}`);
+}
+
+/** Take the repo's lock until the transaction ends. False when another session holds it and `ifLocked` is "skip". */
+async function lockRepo(name: string, ifLocked: "wait" | "skip"): Promise<boolean> {
+  const key = `yggdrasil:${name}`;
+  const [{ locked }] = await sql<{ locked: boolean }[]>`
+    SELECT pg_try_advisory_xact_lock(hashtext(${key}::text)) AS locked`;
+  if (locked || ifLocked === "skip") return locked;
+  console.log(`[yggdrasil] Another session is indexing ${name}: waiting for it to finish...`);
+  await sql`SELECT pg_advisory_xact_lock(hashtext(${key}::text))`;
+  return true;
+}
+
+/**
+ * Index a repository, full or incremental based on content hashes. Everything but the
+ * embeddings is one transaction under the repo's lock: readers see the old index until
+ * it commits, and a run that fails leaves the old index as it was. The embeddings
+ * follow the commit, outside the lock; the next run completes missing ones.
+ */
+export async function indexRepo(config: RepoConfig, options?: IndexOptions & { ifLocked?: "wait" }): Promise<IndexResult>;
+export async function indexRepo(config: RepoConfig, options?: IndexOptions): Promise<IndexResult | null>;
+export async function indexRepo(config: RepoConfig, options: IndexOptions = {}): Promise<IndexResult | null> {
   const start = performance.now();
 
   console.log(
     `[yggdrasil] ${options.full ? "Full re-indexing" : "Indexing"} ${config.name} at ${config.path}...`,
   );
 
+  // Before the transaction, so that loading the grammars and the model holds no lock.
+  await initParser();
+  const requestedLangs = (config.languages ?? ["java", "kotlin", "typescript", "tsx"]) as SupportedLanguage[];
+  const langMap: LanguageMap = new Map();
+  await Promise.all(requestedLangs.map(async (l) => langMap.set(l, await loadLanguage(l))));
+
+  // Fail fast on an embedding model/dimension misconfig BEFORE doing any indexing work
+  // (warmup is memoized, so embedSymbols reuses it). Skipped entirely with --no-embed.
+  if (!options.skipEmbeddings) {
+    await warmupEmbeddings();
+  }
+
+  const written = await inTransaction(async () =>
+    (await lockRepo(config.name, options.ifLocked ?? "wait")) ? writeIndex(config, options, requestedLangs, langMap) : null,
+  );
+  if (!written) {
+    console.log(`[yggdrasil] Another session is indexing ${config.name}: skipped`);
+    return null;
+  }
+
+  // ── Phase 3: Embed any symbols that don't have an embedding yet ──
+  // Idempotent — also picks up gaps from interrupted prior runs.
+  let newEmbeddings = 0;
+  let newEmbeddingFailures = 0;
+  if (!options.skipEmbeddings) {
+    const embed = await embedSymbols(written.repoId);
+    newEmbeddings = embed.embedded;
+    newEmbeddingFailures = embed.failed;
+    if (newEmbeddings > 0 || newEmbeddingFailures > 0) {
+      console.log(
+        `[yggdrasil] Embedded ${newEmbeddings} symbols (${newEmbeddingFailures} failed) in ${embed.durationMs}ms`,
+      );
+    }
+  }
+
+  const { totalFiles, changedFiles, totalSymbols, totalEdges } = written;
+  const durationMs = Math.round(performance.now() - start);
+
+  console.log(
+    `[yggdrasil] Indexed ${config.name}: ${changedFiles}/${totalFiles} files changed, ${totalSymbols} symbols, ${totalEdges} edges rebuilt (whole repo), ${durationMs}ms`,
+  );
+
+  return {
+    repoName: config.name,
+    totalFiles,
+    changedFiles,
+    totalSymbols,
+    totalEdges,
+    newEmbeddings,
+    newEmbeddingFailures,
+    durationMs,
+  };
+}
+
+type LanguageMap = Map<string, Awaited<ReturnType<typeof loadLanguage>>>;
+
+/** The part of an index run that is one transaction. Runs with the repo's lock held. */
+async function writeIndex(
+  config: RepoConfig,
+  options: IndexOptions,
+  requestedLangs: SupportedLanguage[],
+  langMap: LanguageMap,
+): Promise<{ repoId: string } & Pick<IndexResult, "totalFiles" | "changedFiles" | "totalSymbols" | "totalEdges">> {
   // An older binary (a rollback, or a pod beside a newer one) would re-extract the repo
   // with its older rules and stamp the older version: refuse, and leave the index as is.
   const existing = await getRepo(config.name);
@@ -89,21 +198,14 @@ export async function indexRepo(
     throw new ExtractorVersionAheadError(config.name, existing.extractor_version);
   }
 
-  await initParser();
-
-  // Fail fast on an embedding model/dimension misconfig BEFORE doing any indexing work,
-  // rather than after symbols + content hashes are already committed (warmup is memoized,
-  // so Phase 3's embedSymbols reuses it). Skipped entirely with --no-embed.
-  if (!options.skipEmbeddings) {
-    await warmupEmbeddings();
-  }
-
   const repo = await upsertRepo(config.name, config.path);
   await updateRepoGithub(repo.id, await githubBaseFor(config.path));
   // A file's link names HEAD only when its working-tree content is HEAD's; a file
   // that differs from HEAD gets no link.
-  const headTree = await headCleanFiles(config.path);
-  const linkCommitFor = (path: string) => (headTree?.clean.has(path) ? headTree.head : null);
+  // HEAD is read once, before the files: the links and last_commit name the same commit.
+  const headCommit = await getHeadCommit(config.path);
+  const cleanFiles = headCommit ? await headCleanFiles(config.path, headCommit) : null;
+  const linkCommitFor = (path: string) => (cleanFiles?.has(path) ? headCommit : null);
 
   const versionStale = isExtractorVersionStale(repo.extractor_version);
 
@@ -129,11 +231,6 @@ export async function indexRepo(
     }
   }
 
-  // Pre-load languages into a Map for sync lookup in the file loop
-  const requestedLangs = (config.languages ?? ["java", "kotlin", "typescript", "tsx"]) as SupportedLanguage[];
-  const langMap = new Map<string, Awaited<ReturnType<typeof loadLanguage>>>();
-  await Promise.all(requestedLangs.map(async (l) => langMap.set(l, await loadLanguage(l))));
-
   const files = await walkRepo(config.path, {
     languages: requestedLangs,
     exclude: config.exclude,
@@ -150,8 +247,7 @@ export async function indexRepo(
   // ── Phase 1: Extract symbols and imports ──
   let changedFiles = 0;
 
-  // Files whose content_hash is written only after Phase 2, so an interrupted run
-  // re-processes them instead of skipping them as symbol-less (see ensureFile).
+  // Changed files, whose content_hash is written at the end of the run.
   const pendingHashMarks: { fileId: string; language: string; contentHash: string }[] = [];
   const packages: { fileId: string; packageName: string | null }[] = [];
   const unchangedCleanFileIds: string[] = [];
@@ -215,8 +311,9 @@ export async function indexRepo(
     } finally {
       tree.delete();
     }
+    if (ANALYZE_AFTER_FILES.has(changedFiles)) await analyzeIndexTables(config.name);
   }
-  if (headTree) await setUnchangedFileLinks(unchangedCleanFileIds, headTree.head);
+  if (headCommit) await setUnchangedFileLinks(unchangedCleanFileIds, headCommit);
 
   await options.afterExtract?.();
 
@@ -224,6 +321,7 @@ export async function indexRepo(
   let totalEdges = 0;
 
   await setFilePackages(packages);
+  if (changedFiles >= ANALYZE_BEFORE_EDGES_FROM) await analyzeIndexTables(config.name);
 
   if (changedFiles > 0 || staleCount > 0) {
     // Delete old import edges and re-resolve
@@ -265,77 +363,36 @@ export async function indexRepo(
     }
   }
 
-  // Now that symbols, imports, and edges are durably stored, stamp each changed file's
-  // content_hash. Crashing before this point leaves files re-processable rather than
-  // orphaned as symbol-less. (Embeddings below are idempotent and not gated by the hash.)
-  // Stamp sequentially: a fan-out here would flood the shared pool (the same instance
-  // Muninn uses) with one query per changed file and, on a mid-flight failure, leave
-  // other marks committing detached after indexRepo has already thrown.
   for (const mark of pendingHashMarks) {
     await markFileIndexed(mark.fileId, mark.language, mark.contentHash);
   }
-  // Written before embedding: embeddings are idempotent, and a failed embed must not
+  // Committed before embedding: embeddings are idempotent, and a failed embed must not
   // force the next run to re-extract (and re-embed) everything again.
   if (versionStale) {
     await updateRepoExtractorVersion(repo.id, EXTRACTOR_VERSION);
   }
-
-  // ── Phase 3: Embed any symbols that don't have an embedding yet ──
-  // Idempotent — also picks up gaps from interrupted prior runs.
-  let newEmbeddings = 0;
-  let newEmbeddingFailures = 0;
-  if (!options.skipEmbeddings) {
-    const embed = await embedSymbols(repo.id);
-    newEmbeddings = embed.embedded;
-    newEmbeddingFailures = embed.failed;
-    if (newEmbeddings > 0 || newEmbeddingFailures > 0) {
-      console.log(
-        `[yggdrasil] Embedded ${newEmbeddings} symbols (${newEmbeddingFailures} failed) in ${embed.durationMs}ms`,
-      );
-    }
-  }
-
-  const headCommit = await getHeadCommit(config.path);
   if (headCommit) {
     await updateRepoCommit(repo.id, headCommit);
   }
 
-  const totalSymbols = await getRepoSymbolCount(repo.id);
-  const durationMs = Math.round(performance.now() - start);
-
-  console.log(
-    `[yggdrasil] Indexed ${config.name}: ${changedFiles}/${files.length} files changed, ${totalSymbols} symbols, ${totalEdges} edges rebuilt (whole repo), ${durationMs}ms`,
-  );
-
-  return {
-    repoName: config.name,
-    totalFiles: files.length,
-    changedFiles,
-    totalSymbols,
-    totalEdges,
-    newEmbeddings,
-    newEmbeddingFailures,
-    durationMs,
-  };
+  return { repoId: repo.id, totalFiles: files.length, changedFiles, totalSymbols: await getRepoSymbolCount(repo.id), totalEdges };
 }
 
 /**
- * HEAD and the walked-relative paths under `repoPath` whose working-tree content is
- * HEAD's: tracked files with no staged or unstaged change. An untracked file elsewhere
- * in the tree does not matter. Null when `repoPath` is not in a git work tree.
+ * The walked-relative paths under `repoPath` whose working-tree content is that of
+ * commit `head`: tracked files with no staged or unstaged change. An untracked file
+ * elsewhere in the tree does not matter. Null when a git command fails.
  * `--no-optional-locks`: the index run never takes `.git/index.lock` in a checkout
  * someone is working in.
  */
-async function headCleanFiles(repoPath: string): Promise<{ head: string; clean: Set<string> } | null> {
-  const head = await getHeadCommit(repoPath);
-  if (!head) return null;
+async function headCleanFiles(repoPath: string, head: string): Promise<Set<string> | null> {
   const [tracked, changed] = await Promise.all([
     gitPaths(repoPath, ["ls-files", "-z", "--", "."]),
-    gitPaths(repoPath, ["diff", "--name-only", "-z", "--relative", "--no-renames", "HEAD", "--", "."]),
+    gitPaths(repoPath, ["diff", "--name-only", "-z", "--relative", "--no-renames", head, "--", "."]),
   ]);
   if (!tracked || !changed) return null;
   const dirty = new Set(changed);
-  return { head, clean: new Set(tracked.filter((p) => !dirty.has(p))) };
+  return new Set(tracked.filter((p) => !dirty.has(p)));
 }
 
 /** NUL-separated paths a git command prints in `cwd`, or null when it fails. */

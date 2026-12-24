@@ -1,10 +1,9 @@
 // Test entry: the server with a repo sync over a local fixture remote. YGGDRASIL_REPOS
 // accepts only github.com https URLs, so the test builds the sync itself.
 // Env: DATABASE_URL (migrated), YGGDRASIL_PORT, FIXTURE_REMOTE, FIXTURE_CLONE_DIR, FIXTURE_INTERVAL_MS.
-import { sql } from "../../src/db/connection.ts";
 import { getRepo } from "../../src/db/repos.ts";
 import { indexRepo } from "../../src/indexer/index.ts";
-import { createRepoSync, withRepoLock } from "../../src/sync/repo-sync.ts";
+import { createRepoSync } from "../../src/sync/repo-sync.ts";
 import { startServer } from "../../src/mcp/server.ts";
 
 const sync = createRepoSync({
@@ -12,10 +11,11 @@ const sync = createRepoSync({
   cloneDir: process.env.FIXTURE_CLONE_DIR!,
   intervalMs: Number(process.env.FIXTURE_INTERVAL_MS),
   index: async (repo, path) => {
-    const r = await withRepoLock(sql, repo.name, () =>
-      indexRepo({ name: repo.name, path, languages: repo.languages, exclude: repo.exclude }, { skipEmbeddings: true }),
+    const result = await indexRepo(
+      { name: repo.name, path, languages: repo.languages, exclude: repo.exclude },
+      { skipEmbeddings: true, ifLocked: "skip" },
     );
-    return { acquired: r.acquired };
+    return { acquired: result !== null };
   },
   indexedCommit: async (name) => (await getRepo(name))?.last_commit ?? null,
 });

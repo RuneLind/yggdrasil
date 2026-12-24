@@ -1,25 +1,35 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "../src/db/connection.ts";
 import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
-import { withRepoLock } from "../src/sync/repo-sync.ts";
+import { indexRepo } from "../src/indexer/index.ts";
 
 /**
- * withRepoLock takes and releases the repo's advisory lock on one reserved
- * connection, while other pool traffic runs. Session-level advisory locks only:
- * nothing is written. Gated on YGGDRASIL_INTEGRATION_TESTS=1.
+ * indexRepo holds the repo's advisory lock until its transaction ends; while another
+ * session holds it, a run waits (`ifLocked: "wait"`, the default) or returns null
+ * (`"skip"`). Gated on YGGDRASIL_INTEGRATION_TESTS=1.
  */
 const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
 
-describe.skipIf(!RUN)("withRepoLock", () => {
+describe.skipIf(!RUN)("indexRepo's lock", () => {
   const name = `itest-lock-${crypto.randomUUID().slice(0, 8)}`;
   const key = `yggdrasil:${name}`;
   let other: ReturnType<typeof openPostgres>["sql"];
+  let path: string;
+  const run = (options: Parameters<typeof indexRepo>[1] = {}) =>
+    indexRepo({ name, path, languages: ["java"], exclude: [] }, { skipEmbeddings: true, ...options });
 
-  beforeAll(() => {
+  beforeAll(async () => {
     other = openPostgres(process.env.DATABASE_URL || DEFAULT_DATABASE_URL, { max: 1, onnotice: () => {} }).sql;
+    path = await mkdtemp(join(tmpdir(), "ygg-lock-"));
+    await writeFile(join(path, "A.java"), "class A {}\n");
   });
   afterAll(async () => {
+    await sql`DELETE FROM ci_repos WHERE name = ${name}`;
     await other.end({ timeout: 5 });
+    await rm(path, { recursive: true, force: true });
   });
 
   /** Whether a second session can take the lock now; releases it at once if so. */
@@ -28,40 +38,32 @@ describe.skipIf(!RUN)("withRepoLock", () => {
     if (locked) await other`SELECT pg_advisory_unlock(hashtext(${key}::text))`;
     return locked;
   }
+  const rows = async () => (await other`SELECT 1 FROM ci_repos WHERE name = ${name}`).length;
 
-  const poolTraffic = () => Promise.all(Array.from({ length: 30 }, () => sql`SELECT pg_sleep(0.01)`));
-
-  test("holds the lock during the run and releases it on the same connection under pool traffic", async () => {
-    const result = await withRepoLock(sql, name, async () => {
-      const traffic = poolTraffic();
-      expect(await freeElsewhere()).toBe(false);
-      await traffic;
-      return 42;
-    });
-    expect(result).toEqual({ acquired: true, value: 42 });
-    await poolTraffic();
-    expect(await freeElsewhere()).toBe(true);
-  });
-
-  test("a throwing run still releases the lock", async () => {
-    await expect(withRepoLock(sql, name, async () => {
-      await poolTraffic();
-      throw new Error("index failed");
-    })).rejects.toThrow("index failed");
-    expect(await freeElsewhere()).toBe(true);
-  });
-
-  test("a lock held by another session: not acquired, nothing runs", async () => {
+  test("a lock held by another session: skip returns null and writes nothing, wait runs once it is free", async () => {
     await other`SELECT pg_advisory_lock(hashtext(${key}::text))`;
+    let waiting: ReturnType<typeof run>;
     try {
-      let ran = false;
-      const result = await withRepoLock(sql, name, async () => {
-        ran = true;
-      });
-      expect(result).toEqual({ acquired: false });
-      expect(ran).toBe(false);
+      expect(await run({ ifLocked: "skip" })).toBeNull();
+      let settled = false;
+      waiting = run().finally(() => (settled = true));
+      await Bun.sleep(300);
+      expect(settled).toBe(false);
+      expect(await rows()).toBe(0);
     } finally {
       await other`SELECT pg_advisory_unlock(hashtext(${key}::text))`;
     }
+    expect(await waiting).toMatchObject({ changedFiles: 1 });
+    expect(await rows()).toBe(1);
+  });
+
+  test("held during the run, free after it, and after one that throws", async () => {
+    let free: boolean | undefined;
+    await run({ afterExtract: async () => void (free = await freeElsewhere()) });
+    expect(free).toBe(false);
+    expect(await freeElsewhere()).toBe(true);
+
+    await expect(run({ afterExtract: () => Promise.reject(new Error("index failed")) })).rejects.toThrow("index failed");
+    expect(await freeElsewhere()).toBe(true);
   });
 });

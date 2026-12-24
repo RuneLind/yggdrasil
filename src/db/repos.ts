@@ -67,13 +67,14 @@ export async function listReposWithStats(): Promise<CiRepoWithStats[]> {
   `;
 }
 
+/** `clock_timestamp()`: `now()` is the transaction's start, before any wait for the repo's lock. */
 export async function updateRepoCommit(
   repoId: string,
   commit: string,
 ): Promise<void> {
   await sql`
     UPDATE ci_repos
-    SET last_commit = ${commit}, indexed_at = now()
+    SET last_commit = ${commit}, indexed_at = clock_timestamp()
     WHERE id = ${repoId}
   `;
 }

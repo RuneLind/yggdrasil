@@ -76,12 +76,15 @@ export async function hybridSearch(
         LIMIT ${candidateLimit}
       `;
       if (andRows.length > 0) return andRows;
+      // A sub-select, so Postgres computes it once: in a prepared statement's generic plan the
+      // bare expression ran for every matching row (36 ms against 8 ms on melosys-api).
+      const anyToken = sql`(SELECT replace(plainto_tsquery('simple', ${query})::text, ' & ', ' | ')::tsquery)`;
       return sql<{ id: string; rank: number }[]>`
-        SELECT s.id, ts_rank(s.search_vector, replace(plainto_tsquery('simple', ${query})::text, ' & ', ' | ')::tsquery) as rank
+        SELECT s.id, ts_rank(s.search_vector, ${anyToken}) as rank
         FROM ci_symbols s
         JOIN ci_files f ON f.id = s.file_id
         JOIN ci_repos r ON r.id = f.repo_id
-        WHERE s.search_vector @@ replace(plainto_tsquery('simple', ${query})::text, ' & ', ' | ')::tsquery
+        WHERE s.search_vector @@ ${anyToken}
         ${filters}
         ORDER BY rank DESC, s.id
         LIMIT ${candidateLimit}

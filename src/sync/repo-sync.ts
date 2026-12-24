@@ -2,14 +2,13 @@ import { existsSync, renameSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import type { Sql } from "postgres";
 import type { SyncRepoConfig } from "../config.ts";
 import type { ReadinessCheck } from "../mcp/server.ts";
 import { forgetGithubBase } from "../github-links.ts";
 
 /**
  * The server's own repo sync (`YGGDRASIL_REPOS`): clone each listed public repo
- * anonymously, index it under an advisory lock, and repeat every interval.
+ * anonymously, index it, and repeat every interval.
  */
 
 export interface RepoSyncStatus {
@@ -50,7 +49,7 @@ export interface RepoSyncOptions {
   repos: SyncRepoConfig[];
   cloneDir: string;
   intervalMs: number;
-  /** Index the checkout at `path` under the repo's lock. */
+  /** Index the checkout at `path`, unless another session is indexing the repo. */
   index: (repo: SyncRepoConfig, path: string) => Promise<IndexOutcome>;
   /** The commit the index of `name` was built from (ci_repos.last_commit). */
   indexedCommit: (name: string) => Promise<string | null>;
@@ -247,35 +246,6 @@ function signalGroup(proc: Subprocess, signal: "SIGTERM" | "SIGKILL") {
     // Nothing left to signal: ESRCH, or on macOS EPERM while the group's last process awaits reaping.
     const code = (e as NodeJS.ErrnoException).code;
     if (code !== "ESRCH" && code !== "EPERM") throw e;
-  }
-}
-
-/**
- * Run `fn` holding `pg_try_advisory_lock(hashtext('yggdrasil:' || name))` on one
- * reserved connection, and unlock on that same connection. A lock taken through
- * the pool could be released by an idle timeout, or stay held when the unlock
- * runs on another connection.
- */
-export async function withRepoLock<T>(
-  sql: Sql,
-  name: string,
-  fn: () => Promise<T>,
-): Promise<{ acquired: false } | { acquired: true; value: T }> {
-  const conn = await sql.reserve();
-  try {
-    const key = `yggdrasil:${name}`;
-    const [{ locked }] = await conn<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(hashtext(${key}::text)) AS locked`;
-    if (!locked) return { acquired: false };
-    try {
-      return { acquired: true, value: await fn() };
-    } finally {
-      // A failed unlock means the connection is gone, and the lock with it.
-      await conn`SELECT pg_advisory_unlock(hashtext(${key}::text))`.catch((e) =>
-        console.error(`[yggdrasil] sync: unlock of ${name} failed:`, e),
-      );
-    }
-  } finally {
-    conn.release();
   }
 }
 

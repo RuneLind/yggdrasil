@@ -1,3 +1,4 @@
+import { inSnapshot } from "../db/connection.ts";
 import { findSymbolByQualifiedName, getSymbolById, type CiSymbol } from "../db/symbols.ts";
 import { getImpact as getImpactEdges, type EdgeResolution } from "../db/edges.ts";
 import { timed, type ImpactTracer } from "../tracing/trace.ts";
@@ -78,12 +79,14 @@ export async function analyzeImpact(
   const tracer = options?.tracer;
   tracer?.setQuery(qualifiedName, maxDepth, options?.repo);
 
-  const symbols = await timed(tracer, "lookup", findSymbolByQualifiedName(qualifiedName, options?.repo));
-  if (symbols.length === 0) return null;
+  return inSnapshot(async () => {
+    const symbols = await timed(tracer, "lookup", findSymbolByQualifiedName(qualifiedName, options?.repo));
+    if (symbols.length === 0) return null;
 
-  return impactForTarget(symbols[0], maxDepth, {
-    tracer,
-    archetypeExclude: options?.archetypeExclude,
+    return impactForTarget(symbols[0], maxDepth, {
+      tracer,
+      archetypeExclude: options?.archetypeExclude,
+    });
   });
 }
 
@@ -98,14 +101,28 @@ export async function analyzeImpactBySymbolId(
   const maxDepth = options?.maxDepth ?? 3;
   const tracer = options?.tracer;
 
-  const target = await timed(tracer, "lookup", getSymbolById(symbolId));
-  if (!target) return null;
-  tracer?.setQuery(target.qualified_name, maxDepth);
+  return inSnapshot(async () => {
+    const target = await timed(tracer, "lookup", getSymbolById(symbolId));
+    if (!target) return null;
+    tracer?.setQuery(target.qualified_name, maxDepth);
 
-  return impactForTarget(target, maxDepth, {
-    tracer,
-    archetypeExclude: options?.archetypeExclude,
+    return impactForTarget(target, maxDepth, {
+      tracer,
+      archetypeExclude: options?.archetypeExclude,
+    });
   });
+}
+
+/** Most certain first; ties by depth, qualified name, file and id, so equal indexes give equal lists. */
+function compareImpact(a: ImpactEntry, b: ImpactEntry): number {
+  const text = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  return (
+    b.confidence - a.confidence ||
+    a.depth - b.depth ||
+    text(a.qualified_name, b.qualified_name) ||
+    text(a.file_path, b.file_path) ||
+    text(a.id, b.id)
+  );
 }
 
 /** Shared blast-radius core: traverse incoming edges from a resolved target, score
@@ -153,7 +170,7 @@ async function impactForTarget(
   }
 
   const affected = filterByArchetypeExclude(taggedAll, options.archetypeExclude);
-  affected.sort((a, b) => b.confidence - a.confidence || a.depth - b.depth);
+  affected.sort(compareImpact);
   tracer?.recordTiming("scoring", performance.now() - tScoringStart);
 
   if (tracer) {

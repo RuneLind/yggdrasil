@@ -1,4 +1,4 @@
-import { sql } from "./connection.ts";
+import { inSnapshot, sql } from "./connection.ts";
 
 export type EdgeKind = "calls" | "extends" | "implements" | "imports" | "overrides";
 
@@ -123,9 +123,9 @@ export interface ImpactRow {
 export async function getImpact(symbolId: string, maxDepth = 3): Promise<ImpactRow[]> {
   // The planner's row estimates for the recursive CTE are far too high, which triggers JIT
   // compilation (~20 ms) on a query that runs in a few.
-  return sql.begin(async (tx) => {
-    await tx`SET LOCAL jit = off`;
-    return tx<ImpactRow[]>`
+  return inSnapshot(async () => {
+    await sql`SET LOCAL jit = off`;
+    return sql<ImpactRow[]>`
     WITH RECURSIVE impact AS (
       SELECT e.source_id AS id, 1 AS depth, e.kind AS edge_kind, e.resolution,
         CASE WHEN t.via THEN t.tid END AS via_id
@@ -170,7 +170,7 @@ export async function getImpact(symbolId: string, maxDepth = 3): Promise<ImpactR
     LEFT JOIN ci_symbols v ON v.id = i.via_id
     ORDER BY s.id
   `;
-  }) as Promise<ImpactRow[]>;
+  });
 }
 
 /** A dispatched caller edge `e` of ancestor method t.tid, for a method of class t.cls (see getImpact). */
