@@ -503,7 +503,7 @@ The integration tests write to the database in `DATABASE_URL` and create and dro
 
 `YGGDRASIL_REAL_INDEX_TESTS=1` turns on 4 more tests, in `tests/archetype.integration.test.ts` and `tests/hybrid-search.integration.test.ts`. They only read, and need a database that holds an index of melosys-api with embeddings.
 
-`bun run check:stability <database-url> <repo-path> <qualified-name>` polls `impact` on one symbol while a copy of the repo is indexed twice (one changed file, then in full) and fails when an answer is neither the one before the run nor the one after it. Give it an empty, migrated throwaway database: it refuses the shared default, the database `DATABASE_URL` or `DB_URL` names, and one that holds other repos.
+`bun run check:stability <database-url> <repo-path> <qualified-name>` polls `impact` on one symbol while a copy of the repo is indexed twice (one changed file, then in full). It exits 1 when an answer is neither the one before the run nor the one after it, when a run indexed no files or ended before any answer came back, and on any other error. When a run itself changes the answer, the difference is printed and is not a failure. Give it an empty, migrated throwaway database, with the URL written plainly as `postgresql://user:password@host:port/database`. It refuses (exit 2) any other form, the shared default, the databases `DATABASE_URL` and `DB_URL` name, and a database that holds other repos. It deletes its repo and its copy, or says what it left behind.
 
 CI (`.github/workflows/ci.yml`) runs the type check and the integration tests on every pull request and every push to main, without the 4 real-index tests.
 
