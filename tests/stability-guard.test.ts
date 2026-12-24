@@ -10,6 +10,18 @@ const at = (rest: string) => `postgresql://u:p@${rest}`;
 const SHARED = /shared default database/;
 const NOT_PLAIN = /write the database URL as/;
 
+/** What postgres.js reads from a URL, without the PG* variables; no query is sent, so nothing connects. */
+function driverReads(url: string): string {
+  const saved = Object.entries(process.env).filter(([k]) => k.startsWith("PG"));
+  for (const [k] of saved) delete process.env[k];
+  try {
+    const { host, port, database } = openPostgres(url).sql.options;
+    return `${host}:${port}/${database}`;
+  } finally {
+    Object.assign(process.env, Object.fromEntries(saved));
+  }
+}
+
 describe("the database argument", () => {
   const refused: [string, string, RegExp, Record<string, string>?][] = [
     ["the default itself", DEFAULT_DATABASE_URL, SHARED],
@@ -71,14 +83,30 @@ describe("the database argument", () => {
   });
 
   test("the driver reads an accepted URL as the host, port and database it names", () => {
-    const read = (url: string) => {
-      const { host, port, database } = openPostgres(url).sql.options; // no query, so no connection
-      return `${host}:${port}/${database}`;
-    };
-    expect(read(at("LocalHost:55012/scratch"))).toBe("LocalHost:55012/scratch");
-    expect(read("postgres://127.0.0.1:55012/ygg_scratch-1")).toBe("127.0.0.1:55012/ygg_scratch-1");
-    expect(read(at("127.0.0.1:55012/scratch").replace(":p@", ":p%40%2F@"))).toBe("127.0.0.1:55012/scratch");
+    expect(driverReads(at("LocalHost:55012/scratch"))).toBe("LocalHost:55012/scratch");
+    expect(driverReads("postgres://127.0.0.1:55012/ygg_scratch-1")).toBe("127.0.0.1:55012/ygg_scratch-1");
   });
+
+  // Commas beside what looks like a host list, and characters `new URL` or String.replace treat specially.
+  const credentials = [
+    "u:a,b", "u:,", "u:,,", "u:a,b,c", "u:h:1,h:2", "u:127.0.0.1:5435,", "u:x,127.0.0.1:5435", "u:127.0.0.1,localhost",
+    "a,b:p", "a,b", ",", "h:5435,h:5435", "u:a%2Cb", "u:a%40b%2Fc%3Fd%23e%5C", "u:$&,$'", "u:a;b=c|d", "u:[a],b",
+  ];
+  test.each(credentials)("accepts %s before the @, which the driver reads past", (user) => {
+    const url = `postgresql://${user}@127.0.0.1:55012/scratch`;
+    expect(driverReads(url)).toBe("127.0.0.1:55012/scratch");
+    expect(refusalFor(url, {})).toBeNull();
+    expect(refusalFor(`postgresql://${user}@127.0.0.1:5435/muninn`, {})).toMatch(SHARED);
+  });
+
+  test.each(["u:a/b", "u:a?b", "u:a#b", "u:a@b", "u:a\\b", "u:a b", "u:a,b@c", "a/b:p"])(
+    "refuses %s before the @, and says to percent-encode it",
+    (user) => {
+      const refusal = refusalFor(`postgresql://${user}@127.0.0.1:55012/scratch`, {});
+      expect(refusal).toMatch(NOT_PLAIN);
+      expect(refusal).toContain("Percent-encode special characters in the user and the password");
+    },
+  );
 });
 
 describe("the databases the environment names", () => {
@@ -110,6 +138,42 @@ describe("the databases the environment names", () => {
   ];
   test.each(same)("refuses %s", (_, env, reason) => {
     expect(refusalFor(url, env)).toMatch(reason);
+  });
+
+  // Path, the database postgres.js reads from it, and the answer when `scratch` is asked for.
+  const paths: [string, string, RegExp | null][] = [
+    ["/scratch", "scratch", MAY_BE],
+    ["/./scratch", "scratch", UNREADABLE],
+    ["/../scratch", "scratch", UNREADABLE],
+    ["/x/../scratch", "scratch", UNREADABLE],
+    ["/x/y/../../scratch", "scratch", UNREADABLE],
+    ["/%2e/scratch", "scratch", UNREADABLE],
+    ["/%2E%2e/scratch", "scratch", UNREADABLE],
+    ["/x/%2e%2E/scratch", "scratch", UNREADABLE],
+    ["/x/.%2e/scratch", "scratch", UNREADABLE],
+    ["/.\t/scratch", "scratch", UNREADABLE],
+    ["/scratch\x01", "scratch", UNREADABLE],
+    ["/scratch \x1f ", "scratch", UNREADABLE],
+    ["/.", "u", UNREADABLE],
+    ["/..", "u", UNREADABLE],
+    ["/%2e", "u", UNREADABLE],
+    ["/scratch/..", "u", UNREADABLE],
+    ["/scratch/.", "scratch/", UNREADABLE],
+    ["//scratch", "/scratch", UNREADABLE],
+    [String.raw`/x\..\scratch`, String.raw`x\..\scratch`, UNREADABLE],
+    ["/x%2F..%2Fscratch", "x%2F..%2Fscratch", UNREADABLE],
+    ["/x%5C..%5Cscratch", "x%5C..%5Cscratch", UNREADABLE],
+    ["/%", "%", UNREADABLE],
+    ["/other", "other", null],
+    ["/my.db", "my.db", null],
+    ["/..x", "..x", null],
+  ];
+  test.each(paths)("the path %j: the driver reads %j", (path, database, reason) => {
+    const configured = at(`127.0.0.1:6000${path}`);
+    expect(driverReads(configured)).toBe(`127.0.0.1:6000/${database}`);
+    const refusal = refusalFor(url, { DATABASE_URL: configured });
+    if (reason) expect(refusal).toMatch(reason);
+    else expect(refusal).toBeNull();
   });
 
   const other: [string, Record<string, string>][] = [

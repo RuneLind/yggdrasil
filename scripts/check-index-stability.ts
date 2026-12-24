@@ -12,7 +12,8 @@
  * Exit codes: 0 when every answer was the old or the new one. 1 when one was neither (each
  * is printed), when a run indexed other files than it should or ended before any answer
  * came back, on any other error, and when the clean-up failed. 2 when the arguments or the
- * database are refused.
+ * database are refused. 130, 143 and 129 after SIGINT, SIGTERM and SIGHUP, which end the
+ * run and clean up; a further signal during that clean-up changes nothing.
  *
  * The database must be a throwaway with the schema (`bun run db:migrate`), its URL written
  * plainly with host, port and database name: the script refuses the laptop's shared
@@ -20,7 +21,8 @@
  * not make. It deletes its repo and its copy when it ends, or says what it left behind.
  */
 
-import { appendFile, mkdtemp, rm } from "node:fs/promises";
+import { appendFileSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openPostgres } from "../src/db/postgres-connection.ts";
@@ -33,6 +35,33 @@ const MAX_DIFFERENCE_LINES = 20;
 /** Bounds the deletes of the clean-up, and closing the pool: `closeDb` never returns after a connection is cut in a transaction. */
 const CLEAN_UP_MS = 5_000;
 const CLOSE_MS = 2_000;
+const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
+
+const name = `${PREFIX}${crypto.randomUUID().slice(0, 8)}`;
+/** The temp directory. Until it is made there is nothing to clean up. */
+let root: string | undefined;
+/** The running git or index command, for the clean-up to end. */
+let child: Bun.Subprocess | undefined;
+/** The one clean-up, from the moment it starts. */
+let cleaning: Promise<boolean> | undefined;
+/** The first signal's exit code; it goes before the run's own. */
+let signalCode: number | undefined;
+
+for (const [signal, code] of Object.entries(SIGNAL_EXIT_CODES)) {
+  process.on(signal, async () => {
+    if (signalCode !== undefined) return;
+    signalCode = code;
+    cleaning ??= cleanUp();
+    console.error(`${signal}: ending the run and cleaning up`);
+    await cleaning;
+    process.exit(code);
+  });
+}
+
+/** Throws once the clean-up has begun: a command started then would write the repo or the copy again. */
+function stopIfCleaning(): void {
+  if (cleaning) throw new Error("the clean-up has begun");
+}
 
 function refuse(message: string): never {
   console.error(message);
@@ -52,16 +81,19 @@ const { analyzeImpact } = await import("../src/search/impact.ts");
 const others = await sql<{ name: string }[]>`SELECT name FROM ci_repos WHERE NOT starts_with(name, ${PREFIX})`;
 if (others.length > 0) refuse(`Refused: the database holds other repos (${others.map((r) => r.name).join(", ")}). Use a throwaway one.`);
 
-const name = `${PREFIX}${crypto.randomUUID().slice(0, 8)}`;
-const root = await mkdtemp(join(tmpdir(), "ygg-stability-"));
+// Synchronous, as is all up to the first command: no signal handler runs in between.
+root = mkdtempSync(join(tmpdir(), "ygg-stability-"));
 const copy = join(root, "repo");
 
-/** The running git or index command, for the clean-up to end. */
-let child: Bun.Subprocess | undefined;
-
 async function run(cmd: string[], what: string): Promise<string> {
-  // PGAPPNAME names the child's connections, for the clean-up to end.
-  const started = Bun.spawn(cmd, { cwd: join(import.meta.dir, ".."), env: { ...process.env, PGAPPNAME: name }, stdout: "pipe", stderr: "pipe" });
+  stopIfCleaning();
+  const started = Bun.spawn(cmd, {
+    cwd: join(import.meta.dir, ".."),
+    env: { ...process.env, PGAPPNAME: name }, // names the child's connections, for the clean-up to end
+    stdout: "pipe",
+    stderr: "pipe",
+    detached: true, // a process group of its own: Ctrl-C reaches only this script, which then ends the group
+  });
   child = started;
   const [out, err, code] = await Promise.all([new Response(started.stdout).text(), new Response(started.stderr).text(), started.exited]);
   if (code !== 0) throw new Error(`${what} failed (exit ${code}): ${err.trim()}`);
@@ -93,6 +125,7 @@ function canonical(answer: ImpactResult): string {
 const NOT_FOUND = "no symbol found";
 const ask = async () => {
   const answer = await analyzeImpact(symbol, { repo: name });
+  stopIfCleaning(); // the repo may have been deleted under this answer
   return answer ? canonical(answer) : NOT_FOUND;
 };
 
@@ -129,10 +162,22 @@ async function deleteRepo(): Promise<void> {
   await own.end({ timeout: 1 });
 }
 
+/** SIGKILL to the running command and what it started. */
+async function endChild(): Promise<void> {
+  if (!child) return;
+  if (child.exitCode === null && child.signalCode === null) {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {} // it ended just now
+  }
+  await child.exited;
+}
+
 /** End the child, delete the repo and the copy. Prints what it could not delete; false when there is any. */
 async function cleanUp(): Promise<boolean> {
-  child?.kill("SIGKILL");
-  await child?.exited;
+  if (!root) return true;
+  const directory = root;
+  await endChild();
   const left = async (what: string, work: Promise<void>) => {
     try {
       await within(CLEAN_UP_MS, work);
@@ -144,7 +189,7 @@ async function cleanUp(): Promise<boolean> {
   };
   const done = await Promise.all([
     left(`repo ${name} in the database`, deleteRepo()),
-    left(`directory ${root}`, rm(root, { recursive: true, force: true })),
+    left(`directory ${directory}`, rm(directory, { recursive: true, force: true })),
   ]);
   await within(CLOSE_MS, closeDb()).catch(() => {}); // the exit below closes what is left
   return done.every(Boolean);
@@ -158,14 +203,14 @@ try {
   if (!found) throw new Error(`No symbol found matching: ${symbol}`);
   console.log(`${symbol} in ${found.symbol.file_path}: ${found.affected.length} affected`);
   let wrong = await check("one-file run", async () => {
-    await appendFile(join(copy, found.symbol.file_path), "\n// check-index-stability\n");
+    appendFileSync(join(copy, found.symbol.file_path), "\n// check-index-stability\n");
     await index("one");
   });
   wrong += await check("full run", () => index("all", "--full"));
   ok = wrong === 0;
   console.log(ok ? "OK: every answer was the old or the new one" : `FAILED: ${wrong} answer(s) were neither the old nor the new one`);
 } catch (e) {
-  console.error(`FAILED: ${message(e)}`);
+  if (signalCode === undefined) console.error(`FAILED: ${message(e)}`);
 }
-const clean = await cleanUp();
-process.exit(ok && clean ? 0 : 1);
+const clean = await (cleaning ??= cleanUp());
+process.exit(signalCode ?? (ok && clean ? 0 : 1));

@@ -41,7 +41,8 @@ function normalHost(raw: string): string | null {
   return local || LOOPBACK_NAME.test(host) ? LOOPBACK : host;
 }
 
-const PLAIN_URL = /^(?:postgres|postgresql):\/\/(?:[^\s@/?#,\\]+@)?([^\s@/?#,\\:]+):([1-9]\d{0,4})\/([A-Za-z0-9_-]+)$/i;
+/** A comma before the `@` is harmless: postgres.js looks for a host list after the first `@` only. */
+const PLAIN_URL = /^(?:postgres|postgresql):\/\/(?:[^\s@/?#\\]+@)?([^\s@/?#,\\:]+):([1-9]\d{0,4})\/([A-Za-z0-9_-]+)$/i;
 /** Labels of letters, digits, `-` and `_`; the last starts with a letter, since `127.1` and `0x7f.1` are addresses. */
 const HOST_NAME = /^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?\.)*[a-z](?:[a-z0-9_-]*[a-z0-9_])?$/i;
 
@@ -58,7 +59,9 @@ function readPlain(url: string): Database | null {
  * gaps from. Null when a part cannot be read, so that nothing can be ruled out.
  */
 function readLoosely(raw: string, env: Env): Candidates | null {
-  const url = /^(?:postgres|postgresql):\/\/([^/?#]*)((?:\/[^?#]*)?)(?:\?+([^#]*))?(#.*)?$/i.exec(raw.replace(/[\t\r\n]/g, "").trim());
+  const text = raw.replace(/[\t\r\n]/g, "").trim();
+  if (/[\x00-\x1f]/.test(text)) return null; // `new URL` drops these at the end and encodes them elsewhere
+  const url = /^(?:postgres|postgresql):\/\/([^/?#]*)((?:\/[^?#]*)?)(?:\?+([^#]*))?(#.*)?$/i.exec(text);
   if (!url) return null;
   const [, authority, path, query = "", fragment = ""] = url;
   // An `@` here: an unencoded `/`, `?` or `#` in the password ended the authority early.
@@ -76,7 +79,10 @@ function readLoosely(raw: string, env: Env): Candidates | null {
       hosts.push(host);
       ports.push(Number(port || env.PGPORT || 5432));
     }
-    const databases = [...params.getAll("database"), ...params.getAll("dbname"), path.slice(1), decodeURIComponent(path.slice(1))];
+    const database = decodeURIComponent(path.slice(1));
+    // `new URL` resolves `.` and `..`, also percent-encoded: `/x/../name` is `/name`, `/.` is no name at all.
+    if (/[/\\]|^\.\.?$/.test(database)) return null;
+    const databases = [...params.getAll("database"), ...params.getAll("dbname"), path.slice(1), database];
     if (path.length <= 1) {
       const user = decodeURIComponent(authority.slice(0, Math.max(at, 0)).split(":")[0]);
       databases.push(env.PGDATABASE || user || env.PGUSERNAME || env.PGUSER || userInfo().username);
@@ -100,7 +106,8 @@ export function refusalFor(url: string, env: Env = process.env, shared: string =
   if (!db) {
     return (
       "Refused: write the database URL as postgresql://user:password@host:port/database. One host (a name, or an IPv4 " +
-      "address such as 127.0.0.1), a port, a database name of letters, digits, _ and -, and nothing after it."
+      "address such as 127.0.0.1), a port, a database name of letters, digits, _ and -, and nothing after it. " +
+      "Percent-encode special characters in the user and the password: @ is %40, / is %2F, % is %25."
     );
   }
   const standard = readLoosely(shared, {});
