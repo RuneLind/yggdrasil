@@ -149,11 +149,18 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * On a connection of its own: the pool may be unusable. A child that still ran would write the repo
- * again, and one ended in the middle of its commit still commits: the delete waits until it is gone.
+ * again, and one ended in the middle of its commit still commits: the delete waits until it is gone,
+ * and throws when it is not in time. `pg_terminate_backend` is false also for one that had already ended.
  */
 async function deleteRepo(): Promise<void> {
-  const { sql: own } = openPostgres(databaseUrl, { max: 1, connection: { statement_timeout: CLEAN_UP_MS - 1_000 } });
+  const { sql: own } = openPostgres(databaseUrl, {
+    max: 1,
+    connection: { statement_timeout: CLEAN_UP_MS - 1_000 },
+    onnotice: () => {}, // the server warns about a backend that is not gone in time
+  });
   await own`SELECT pg_terminate_backend(pid, ${TERMINATE_MS}) FROM pg_stat_activity WHERE application_name = ${name} AND datname = current_database()`;
+  const remaining = await own`SELECT FROM pg_stat_activity WHERE application_name = ${name} AND datname = current_database()`;
+  if (remaining.length > 0) throw new Error("the index run's connection has not ended, so it may still commit");
   await own`DELETE FROM ci_repos WHERE name = ${name}`;
   await own.end({ timeout: 1 });
 }

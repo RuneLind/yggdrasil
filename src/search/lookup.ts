@@ -51,8 +51,16 @@ const WITH_REPO = "repo (the first part of a candidate's `file`)";
 const SEVERAL_NAMES_NOTE = "several symbols match; call again with one qualified_name";
 const SEVERAL_REPOS_NOTE = `the same qualified_name is in several repos; call again with that qualified_name and ${WITH_REPO}`;
 const NAMES_AND_REPOS_NOTE = `several symbols match; call again with one qualified_name, and with ${WITH_REPO} for one that is in several repos`;
-const NAME_ONLY_NOTE =
-  "one symbol matches by name only, not by the qualified-name suffix; call again with its qualified_name";
+
+/** `names`: the number of qualified names; `groups`: of candidates, more than `names` when a name is in several repos. */
+function noteFor(names: number, groups: number, lastPartOnly: boolean): string {
+  if (lastPartOnly) {
+    const found = names === 1 ? "one qualified name" : `${names} qualified names`;
+    const repo = names === groups ? "" : names === 1 ? ` and ${WITH_REPO}` : `, and with ${WITH_REPO} for one that is in several repos`;
+    return `only the last part of the query matches, in ${found}; call again with a candidate's qualified_name${repo}`;
+  }
+  return names === groups ? SEVERAL_NAMES_NOTE : names === 1 ? SEVERAL_REPOS_NOTE : NAMES_AND_REPOS_NOTE;
+}
 
 /** Without each constructor whose class is also a match: `p.Svc` and its constructors `p.Svc.Svc` all end with `Svc`. */
 function withoutOwnConstructors(matches: Target[]): Target[] {
@@ -72,7 +80,7 @@ function groupByName(matches: Target[]): Target[][] {
   return [...groups.values()];
 }
 
-async function candidatesOf(groups: Target[][]): Promise<SymbolCandidates> {
+async function candidatesOf(groups: Target[][], lastPartOnly: boolean): Promise<SymbolCandidates> {
   const shown = groups.slice(0, MAX_CANDIDATES);
   const linked = await attachLinks(shown.map((g) => g[0]));
   const names = new Set(groups.map((g) => g[0].qualified_name)).size;
@@ -86,11 +94,7 @@ async function candidatesOf(groups: Target[][]): Promise<SymbolCandidates> {
       overloads: shown[i].length,
     })),
     total: groups.length,
-    note:
-      groups.length === 1 ? NAME_ONLY_NOTE
-      : names === groups.length ? SEVERAL_NAMES_NOTE
-      : names === 1 ? SEVERAL_REPOS_NOTE
-      : NAMES_AND_REPOS_NOTE,
+    note: noteFor(names, groups.length, lastPartOnly),
   };
 }
 
@@ -113,7 +117,8 @@ export async function lookupSymbols(
   const short = exact.length > 0 ? null : await findSymbolsByShortName(query, repo);
   const groups = groupByName(withoutOwnConstructors(short?.symbols ?? exact));
   if (groups.length === 0) return null;
-  if (groups.length > 1 || (short?.matchedBy === "name" && query.includes("."))) return candidatesOf(groups);
+  const lastPartOnly = short?.matchedBy === "name" && query.includes(".");
+  if (groups.length > 1 || lastPartOnly) return candidatesOf(groups, lastPartOnly);
 
   const [group] = groups;
   if (line === undefined) return { matches: group };

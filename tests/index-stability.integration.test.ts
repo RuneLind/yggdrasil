@@ -421,6 +421,30 @@ describe.skipIf(!RUN)("check-index-stability", () => {
     }
   }, 90_000);
 
+  test("a connection of the index run that outlives the wait for it is named as left behind", async () => {
+    // The first run's transaction is open, so the delete finds no repo. A stopped backend stands in for one
+    // that cannot end yet, such as one waiting for the log in its commit. Needs a superuser, as in CI.
+    const script = await start({ 1: HOLD });
+    let stopped: { pid: number; application_name: string } | undefined;
+    const kill = (signal: "STOP" | "CONT", pid: number) => own.unsafe(`COPY (SELECT) TO PROGRAM 'cat > /dev/null; kill -${signal} ${Number(pid)}'`);
+    try {
+      await script.held();
+      [stopped] = await own<{ pid: number; application_name: string }[]>`
+        SELECT pid, application_name FROM pg_stat_activity
+        WHERE datname = ${db} AND starts_with(application_name, 'stability-') AND state = 'idle in transaction'`;
+      await kill("STOP", stopped!.pid);
+      script.signal("SIGTERM");
+      const r = await script.end(EXIT_WITHIN_MS);
+      expect(await own`SELECT FROM pg_stat_activity WHERE pid = ${stopped!.pid}`).toHaveLength(1);
+      expect(r.err).toContain(`left behind: repo ${stopped!.application_name} in the database (`);
+      expect(r.out).toBe(""); // not the server's warning either
+      expect(r.code, r.err).toBe(143);
+    } finally {
+      if (stopped) await kill("CONT", stopped.pid);
+      await reset(script);
+    }
+  }, 90_000);
+
   test("a signal keeps its exit code when the clean-up fails, and what is left is named", async () => {
     const script = await start({ 2: HOLD });
     try {

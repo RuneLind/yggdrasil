@@ -295,7 +295,7 @@ Each tool with a `repo` argument answers a repo that is not indexed with an MCP 
 1. The symbols with exactly that qualified name. If there are none, those whose qualified name ends with it at a `.` or `/`; if there are none either, those whose name is its last `.`-segment. All within `repo`, when it is given.
 2. A constructor whose class is also a match is left out (Java `p.Svc` and `p.Svc.Svc` both end with `Svc`), so a class name answers with the class.
 3. Symbols with the same qualified name in the same repo are one answer. Overloads share a name, and so do same-named local variables in one class.
-4. Several names, or one name in several repos, give `{ candidates, total, note }` and nothing else: at most 10, by repo, path and line, each with `qualified_name`, `kind`, `file`, `lines`, a link and the number of `overloads`. The note says how to choose one: with its `qualified_name`, or with `repo`. A query with a `.` that matches by its last segment only always gives candidates, so `WrongClass.getData` never answers for another class.
+4. Several names, or one name in several repos, give `{ candidates, total, note }` and nothing else: at most 10, by repo, path and line, each with `qualified_name`, `kind`, `file`, `lines`, a link and the number of `overloads`. The note says how to choose one: with its `qualified_name`, and `repo` when that name is in several repos. A query with a `.` that matches by its last segment only always gives candidates, and the note says so: `WrongClass.getData` never answers for another class.
 
 When one symbol has the name, the answer is about that symbol. When several share it, the answer joins them:
 
@@ -317,7 +317,7 @@ The overloads themselves are not in `affected` and not counted, also when one ca
 
 In `symbol_context`, `overloads` has `callers`, the number of different symbols that call it, and each row in `callers`, `callees` and the other lists has `overload`, the `n` it belongs to. Calls between overloads are listed.
 
-`line` picks the overload that starts on that line, and the answer is then the one for a single symbol. It also holds the other overloads that call it, so `impact` can list more than the overload's count in the joined answer.
+`line` keeps only the overloads that start on that line, in any file. When that is one, the answer is the one for a single symbol. When several start on the same line, also in different files, the answer is still a joined one, and no argument separates them. With `line` the answer also holds the other overloads that call those it kept, so `impact` can list more than their count in the joined answer.
 
 ### detect_changes
 

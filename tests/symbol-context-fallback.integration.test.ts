@@ -75,7 +75,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
     expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`src/hooks/${FN}.${FN}`]);
     expect(r.total).toBe(1);
     expect(r.note).toBe(
-      "one symbol matches by name only, not by the qualified-name suffix; call again with its qualified_name",
+      "only the last part of the query matches, in one qualified name; call again with a candidate's qualified_name",
     );
   });
 
@@ -129,7 +129,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its const
       expect(r.total).toBe(1);
       expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`p.q.${cls}`]);
       expect(r.note).toBe(
-        "one symbol matches by name only, not by the qualified-name suffix; call again with its qualified_name",
+        "only the last part of the query matches, in one qualified name; call again with a candidate's qualified_name",
       );
     }
   });

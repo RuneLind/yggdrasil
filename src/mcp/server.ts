@@ -321,9 +321,9 @@ export function fileOutlineTool({ repo: repoName, path: filePath }: { repo: stri
 /** How `symbol_context` and `impact` read `qualified_name` (see lookupSymbols). */
 const LOOKUP_TEXT =
   "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment; a class matched together with its own constructors answers as the class. " +
-  "It returns JSON `candidates` (at most 10, with `total` and a `note`) and nothing else when the matches have several qualified names, when the same one is in several repos, or when a query with a `.` matches by its last segment only. Each candidate has the number of `overloads` that share its name. Call the same tool again as the `note` says, with a candidate's qualified_name or with `repo`. ";
+  "It returns JSON `candidates` (at most 10, with `total` and a `note`) and nothing else when the matches have several qualified names, when the same one is in several repos, or when a query with a `.` matches by its last segment only. Each candidate has the number of `overloads` that share its name. Call the same tool again as the `note` says, with a candidate's qualified_name, and with `repo` when that name is in several repos. ";
 const LINE_ARG =
-  "Only the overload that starts on this line, as `overloads` lists it. An error lists the lines there are when none does; ignored when the answer is `candidates`";
+  "Only the overloads that start on this line, as `overloads` lists them, in any file: usually one, but several give a joined answer. An error lists the lines there are when none does; ignored when the answer is `candidates`";
 
 function createServer(): McpServer {
 const server = new McpServer({
@@ -359,7 +359,7 @@ server.tool(
     "Pass a qualified name. A TypeScript one is `<module>.<name>`, a class member's `<module>.<Class>.<member>`, where the module is the file path from the repo root without its extension and with every other `.` replaced by `_` (e.g. `src/hooks/useFoo.useFoo`). " +
     LOOKUP_TEXT +
     "When several symbols share the qualified name (overloads, or same-named local variables), the answer covers them all: `overloads` lists each with its number `n`, file, line, signature and `callers` (how many different symbols call it), `symbol` is the first of them, and each row in the other lists has `overload`, the `n` it belongs to. A call from one overload to another is listed. " +
-    "Pass `line` to get one overload alone. " +
+    "Pass `line` to keep only the overloads that start on that line: usually one. Several on the same line, also in different files, are still answered together. " +
     "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
   {
     qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),
@@ -374,7 +374,7 @@ server.tool(
   "Analyze blast radius: what code is transitively affected if this symbol changes? Each result is tagged with an archetype (controller/service/mapper/dto/entity/repository/test/config/util/builder/exception/other) so the agent can filter or prioritize. `archetype_counts` shows the pre-filter distribution. " +
     LOOKUP_TEXT +
     "When several symbols share the qualified name (overloads, or same-named local variables), the answer joins them: `overloads` lists each with its number `n`, file, line, signature and `affected` (the size of its own blast radius), `affected_total` is the number of different symbols affected, and each entry in `affected` has `overloads`, the `n` of each overload that reaches it. These counts are taken before `archetype_exclude`, and the overloads themselves are not in the list. " +
-    "Pass `line` to get one overload alone; that answer also lists the other overloads that call it, so it can be larger than the overload's count in the joined answer. " +
+    "Pass `line` to keep only the overloads that start on that line: usually one. Several on the same line, also in different files, are still joined. The answer with `line` also lists the other overloads that call those, so it can be larger than their count in the joined answer. " +
     "Java and Kotlin constructor calls (`new Foo()`, `Foo()`) are not in the graph: a constructor's own name gives 0, and its class shows who imports or extends it, not who creates one. Use `search_pattern` to find those.",
   {
     qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),
