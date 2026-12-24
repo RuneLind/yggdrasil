@@ -2,7 +2,7 @@ import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sql } from "../src/db/connection.ts";
+import { inTransaction, sql } from "../src/db/connection.ts";
 import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
 import { indexRepo, ExtractorVersionAheadError, EXTRACTOR_VERSION } from "../src/indexer/index.ts";
 import { analyzeImpact } from "../src/search/impact.ts";
@@ -17,6 +17,7 @@ import { pausingProxy } from "./helpers/pausing-proxy.ts";
  * - a run that commits between a reader's lookup and its next query does not change its answer;
  * - a run that fails, refuses or loses its connection leaves the old index as it was;
  * - two runs of one repo at once leave no symbol twice;
+ * - a run that waited for another reads the tree after the wait;
  * - from 50 changed files on, a run refreshes the statistics, which waits for another such run.
  * Gated on YGGDRASIL_INTEGRATION_TESTS=1.
  */
@@ -352,6 +353,67 @@ describe.skipIf(!RUN)("two runs of one repo at once", () => {
         expect(twice).toHaveLength(0);
       }
     } finally {
+      await repo.cleanup();
+    }
+  }, 30_000);
+});
+
+describe.skipIf(!RUN)("a run that waited for another", () => {
+  /** What the index says about the tree, without ids and times. */
+  const content = async (name: string) => ({
+    repo: await sql`SELECT last_commit FROM ci_repos WHERE name = ${name}`,
+    files: await sql`
+      SELECT f.path, f.content_hash, f.link_commit, f.package_name FROM ci_files f JOIN ci_repos r ON r.id = f.repo_id
+      WHERE r.name = ${name} ORDER BY f.path`,
+    symbols: await sql`
+      SELECT f.path, s.qualified_name, s.kind, s.start_line, s.end_line, s.signature
+      FROM ci_symbols s JOIN ci_files f ON f.id = s.file_id JOIN ci_repos r ON r.id = f.repo_id
+      WHERE r.name = ${name} ORDER BY f.path, s.start_line, s.qualified_name, s.kind`,
+    edges: await sql`
+      SELECT a.qualified_name AS source, b.qualified_name AS target, e.kind, e.line, e.resolution
+      FROM ci_edges e JOIN ci_symbols a ON a.id = e.source_id JOIN ci_symbols b ON b.id = e.target_id
+        JOIN ci_files f ON f.id = a.file_id JOIN ci_repos r ON r.id = f.repo_id
+      WHERE r.name = ${name} ORDER BY source, target, e.kind, e.line`,
+  });
+
+  test("reads the tree as it is once it has the lock, not as it was when it began to wait", async () => {
+    const repo = await gitFixture();
+    const clean = `${repo.name}-clean`;
+    const key = `yggdrasil:${repo.name}`;
+    const locked = Promise.withResolvers<void>();
+    const treeChanged = Promise.withResolvers<void>();
+    try {
+      await indexRepo(repo.config, { skipEmbeddings: true });
+
+      // Run A: indexRepo joins this transaction, so A has the lock before it reads the tree.
+      const a = inTransaction(async () => {
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${key}::text))`;
+        locked.resolve();
+        await treeChanged.promise;
+        return indexRepo(repo.config, { skipEmbeddings: true });
+      });
+      await Promise.race([locked.promise, a]);
+      const b = indexRepo(repo.config, { skipEmbeddings: true });
+      const waiting = async () =>
+        (await sql`
+          SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND objid::bigint = hashtext(${key}::text)::bigint & 4294967295`).length > 0;
+      while (!(await waiting())) await Bun.sleep(20); // the test's time limit ends a wait that never starts
+
+      await repo.write({ [CALLER]: caller(["third"]), "src/main/java/p/New.java": caller(["added"]).replace("class Caller", "class New") });
+      await git(repo.path, "add", "-A");
+      await git(repo.path, "commit", "-q", "-m", "c1");
+      treeChanged.resolve();
+
+      expect(await a).toMatchObject({ totalFiles: 3, changedFiles: 2 });
+      const result = await b;
+      await indexRepo({ ...repo.config, name: clean }, { skipEmbeddings: true });
+      expect(await content(repo.name)).toEqual(await content(clean));
+      expect(result).toMatchObject({ totalFiles: 3, changedFiles: 0 });
+    } finally {
+      treeChanged.resolve();
+      await sql`DELETE FROM ci_repos WHERE name = ${clean}`;
       await repo.cleanup();
     }
   }, 30_000);
