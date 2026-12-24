@@ -1,4 +1,29 @@
 /** The polling and comparing of check-index-stability.ts, on answers as text. Import-safe. */
+import type { ImpactResult, JoinedImpactResult } from "../src/search/impact.ts";
+
+/**
+ * An answer as the comparison sees it: its size, its overloads in order, and its entries, each
+ * as often as it occurs. Without database ids, since every re-extract makes new ones.
+ */
+export function canonical(answer: ImpactResult | JoinedImpactResult): string {
+  const overloads = "overloads" in answer
+    ? answer.overloads.map((o) => `overload ${JSON.stringify([o.n, o.file, o.line, o.signature, o.affected])}`)
+    : [];
+  const entries = answer.affected.map((a) =>
+    JSON.stringify([
+      a.repo_name, a.file_path, a.qualified_name, a.kind, a.depth, a.edge_kind, a.resolution, a.via,
+      ...("overloads" in a ? [a.overloads] : []),
+    ]),
+  );
+  return [sizeOf(answer), ...overloads, ...entries.sort()].join("\n");
+}
+
+/** The first line of `canonical`. */
+export function sizeOf(answer: ImpactResult | JoinedImpactResult): string {
+  return "overloads" in answer
+    ? `${answer.affected_total} affected by ${answer.overloads.length} overloads`
+    : `${answer.affected.length} affected`;
+}
 
 export interface PollResult {
   before: string;

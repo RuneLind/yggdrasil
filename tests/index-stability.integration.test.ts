@@ -22,8 +22,8 @@ const EXIT_WITHIN_MS = 15_000;
 /** postgres.js reports a terminated backend as the server's message or as the closed connection. */
 const CUT = /^FAILED: .*(?:terminating connection|CONNECTION_CLOSED)/;
 
-const SVC = "package p;\npublic class Svc {\n    public int hent() { return 1; }\n}\n";
-const CALLER = "package p;\nclass Caller {\n    private Svc svc;\n    int first() { return svc.hent(); }\n}\n";
+const SVC = "package p;\npublic class Svc {\n    public int hent() { return 1; }\n    int to() { return 2; }\n    int to(int x) { return x; }\n}\n";
+const CALLER = "package p;\nclass Caller {\n    private Svc svc;\n    int first() { return svc.hent(); }\n    int second() { return svc.to(1); }\n}\n";
 const LATER = CALLER.replace("Caller", "Later");
 
 /** Runs `$CTRL/run-<n>` in the copy when index run n asks for HEAD, `$CTRL/run-0` at the clone, then the real git. */
@@ -68,6 +68,7 @@ describe.skipIf(!RUN)("check-index-stability", () => {
     hooks: Record<number, string> = {},
     extra: Record<string, string> = {},
     command = [process.execPath, "scripts/check-index-stability.ts"],
+    symbol = "p.Svc.hent",
   ) {
     const ctrl = await mkdtemp(join(dir, "ctrl-"));
     const tmp = join(ctrl, "tmp");
@@ -77,7 +78,7 @@ describe.skipIf(!RUN)("check-index-stability", () => {
     for (const [n, hook] of Object.entries(hooks)) await writeFile(join(ctrl, `run-${n}`), hook);
     const env = childEnv({ CTRL: ctrl, REAL_GIT: Bun.which("git")!, TMPDIR: tmp, PATH: `${join(ctrl, "bin")}:${process.env.PATH}`, ...extra });
     const child: Subprocess<"ignore", "pipe", "pipe"> = Bun.spawn(
-      [...command, url, repo, "p.Svc.hent"],
+      [...command, url, repo, symbol],
       { cwd: ROOT, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true },
     );
     let printed = "";
@@ -214,6 +215,37 @@ describe.skipIf(!RUN)("check-index-stability", () => {
     expect(r.code, r.err).toBe(1);
     expect(r.out).toMatch(/× 0 affected, \d+–\d+ ms/);
     expect(r.out).toMatch(/FAILED: \d+ answer\(s\) were neither the old nor the new one/);
+  }, 90_000);
+
+  test("fails on answers in which one overload, which nothing calls, is missing", async () => {
+    const script = await start({ 2: HOLD }, {}, undefined, "p.Svc.to");
+    try {
+      await script.held();
+      const [{ since }] = await own<{ since: Date }[]>`
+        WITH gone AS (DELETE FROM ci_symbols WHERE qualified_name = 'p.Svc.to' AND start_line = 4 RETURNING id)
+        SELECT clock_timestamp() AS since FROM gone`;
+      // The poller asks for one overload now, so once an answer that began after the delete is in, the next lookup follows it.
+      await until("impact has answered since", async () => {
+        const rows = await own`
+          SELECT FROM pg_stat_activity WHERE datname = ${db} AND query ILIKE '%WITH RECURSIVE impact%'
+            AND query_start > ${since}::timestamptz + interval '200 ms' AND pid <> pg_backend_pid()`;
+        return rows.length > 0;
+      });
+    } finally {
+      await script.go();
+    }
+    const r = await script.end();
+    expect(r.out).toContain("p.Svc.to in Svc.java: 1 affected by 2 overloads");
+    expect(r.code, r.err).toBe(1);
+    expect(r.out).toMatch(/× 1 affected, \d+–\d+ ms/);
+    expect(r.out).toMatch(/FAILED: \d+ answer\(s\) were neither the old nor the new one/);
+  }, 90_000);
+
+  test("fails on a name that means several symbols", async () => {
+    const r = await (await start({}, {}, undefined, "nowhere.hent")).end();
+    expect(r.code, r.out).toBe(1);
+    expect(r.err).toContain("nowhere.hent names several symbols: p.Svc.hent");
+    expect(await repos()).toEqual([]);
   }, 90_000);
 
   test("exits with the error, cleaned up, when its connection is cut in the middle of a query", async () => {
@@ -355,6 +387,46 @@ describe.skipIf(!RUN)("check-index-stability", () => {
     expect(r.code, r.err).toBe(143);
     expect(r.err).not.toMatch(/FAILED|left behind/);
     await expectNothingLeft(script, r);
+  }, 90_000);
+
+  test("a signal while the first index run commits leaves nothing behind", async () => {
+    // Every commit now waits 100 ms before it is done: long enough to hit.
+    await admin(`ALTER DATABASE ${db} SET commit_delay = 100000`);
+    await admin(`ALTER DATABASE ${db} SET commit_siblings = 0`);
+    const script = await start();
+    try {
+      await until("the first index run commits", async () => {
+        const [row] = await own`
+          SELECT FROM pg_stat_activity
+          WHERE datname = ${db} AND starts_with(application_name, 'stability-') AND state = 'active' AND query ILIKE 'commit%'`;
+        return row !== undefined;
+      });
+      script.signal("SIGTERM");
+      const r = await script.end(EXIT_WITHIN_MS);
+      await expectNothingLeft(script, r);
+      expect(r.code, r.err).toBe(143);
+    } finally {
+      await admin(`ALTER DATABASE ${db} RESET ALL`);
+      await reset(script);
+    }
+  }, 90_000);
+
+  test("a signal keeps its exit code when the clean-up fails, and what is left is named", async () => {
+    const script = await start({ 2: HOLD });
+    try {
+      await script.held();
+      const [name] = await repos();
+      const r = await own.begin(async (tx) => {
+        await tx`LOCK TABLE ci_edges IN ACCESS EXCLUSIVE MODE`; // the delete waits for it until it gives up
+        script.signal("SIGTERM");
+        return script.end(EXIT_WITHIN_MS);
+      });
+      expect(r.err).toContain(`left behind: repo ${name} in the database`);
+      expect(r.code, r.err).toBe(143);
+      expect(await repos()).toEqual([name]);
+    } finally {
+      await reset(script);
+    }
   }, 90_000);
 
   test("a signal between two commands starts no further one", async () => {

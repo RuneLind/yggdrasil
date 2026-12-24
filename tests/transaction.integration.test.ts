@@ -74,6 +74,14 @@ describe.skipIf(!RUN)("sql inside a transaction", () => {
     });
   });
 
+  test("the pool's own `unsafe` is back as soon as a transaction has begun", async () => {
+    const own = sql.unsafe;
+    const begun = inTransaction(pid);
+    expect(sql.unsafe).toBe(own);
+    await begun;
+    expect(sql.unsafe).toBe(own);
+  });
+
   test("a failed query rolls everything back, even when its error was caught", async () => {
     await expect(
       inTransaction(async () => {
@@ -194,6 +202,38 @@ describe.skipIf(!RUN)("sql used after its transaction has ended", () => {
     });
     go();
     await expect(late).rejects.toThrow("after its transaction ended");
+  });
+
+  test("throws in late work while the COMMIT runs", async () => {
+    let late!: Promise<unknown>;
+    await inTransaction(async () => {
+      await sql.unsafe(`
+        CREATE TEMP TABLE itest_slow_commit (id int) ON COMMIT DROP;
+        CREATE FUNCTION pg_temp.slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NULL; END $$;
+        CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON itest_slow_commit DEFERRABLE INITIALLY DEFERRED
+          FOR EACH ROW EXECUTE FUNCTION pg_temp.slow();
+        INSERT INTO itest_slow_commit VALUES (1)`);
+      late = Bun.sleep(100).then(() => sql`SELECT 1`);
+      late.catch(() => {});
+    });
+    await expect(late).rejects.toThrow("after its transaction ended");
+  });
+
+  test("blames the missing await, not a lost connection, also when the connection has closed since", async () => {
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    let late!: Promise<unknown>;
+    const own = await inTransaction(async () => {
+      late = gate.then(() => sql`SELECT 1`);
+      return pid();
+    });
+    const { sql: other } = openPostgres(process.env.DATABASE_URL || DEFAULT_DATABASE_URL, { max: 1 });
+    await other`SELECT pg_terminate_backend(${own}, 3000)`;
+    await other.end();
+    await Bun.sleep(50); // until the pool has seen the close
+    go();
+    await expect(late).rejects.toThrow("a query was not awaited");
+    await Promise.allSettled(Array.from({ length: 10 }, () => sql`SELECT 1`)); // as after a cut: the old connection's error
   });
 
   test("throws in late work of one that was rolled back, and for the helpers and unsafe too", async () => {

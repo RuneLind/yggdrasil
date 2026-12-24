@@ -158,14 +158,15 @@ export async function getSymbolsWithoutEmbeddings(
   `;
 }
 
+/** By repo, path and place in the file, whatever ids an index run gave; a tie is two declarations on one line. */
+const symbolOrder = () => sql`ORDER BY r.name, f.path, s.start_line, s.end_line, s.kind, s.signature, s.id`;
+
+/** Every symbol with exactly this qualified name: overloads share one, and so do copies of a repo. */
 export async function findSymbolByQualifiedName(
   qualifiedName: string,
   repoName?: string,
 ): Promise<(CiSymbol & { file_path: string; repo_name: string })[]> {
   const repoFilter = repoName ? sql`AND r.name = ${repoName}` : sql``;
-  // qualified_name is non-unique (overloads, partial names, multi-repo collisions),
-  // and callers take [0]. ORDER BY makes that pick deterministic across identical
-  // calls instead of relying on Postgres's physical row order.
   return sql`
     SELECT ${symbolColumns()}, s.min_params, s.max_params, f.path as file_path, r.name as repo_name
     FROM ci_symbols s
@@ -173,50 +174,38 @@ export async function findSymbolByQualifiedName(
     JOIN ci_repos r ON r.id = f.repo_id
     WHERE s.qualified_name = ${qualifiedName}
     ${repoFilter}
-    ORDER BY r.name, f.path, s.start_line, s.id
+    ${symbolOrder()}
   `;
 }
 
 export interface ShortNameMatches {
   /** `suffix`: the qualified name ends with the query; `name`: the query's last segment is the name. */
   matchedBy: "suffix" | "name";
-  /** All matches, before the limit. */
-  total: number;
   symbols: (CiSymbol & { file_path: string; repo_name: string })[];
 }
 
 /**
- * symbol_context's fallback after an exact qualified-name miss. First the symbols whose
- * qualified_name ends with the whole query at a `.` or `/` boundary; only when none do,
- * those whose name is the query's last `.`-segment. At most `limit`, `repoName`'s first,
- * then by repo, path and line. Null when neither matches.
+ * The fallback after an exact qualified-name miss. First the symbols whose qualified_name
+ * ends with the whole query at a `.` or `/` boundary; only when none do, those whose name is
+ * the query's last `.`-segment. All of them, in `symbolOrder`. Null when neither matches.
  */
-export async function findSymbolsByShortName(
-  query: string,
-  repoName?: string,
-  limit = 10,
-): Promise<ShortNameMatches | null> {
+export async function findSymbolsByShortName(query: string, repoName?: string): Promise<ShortNameMatches | null> {
   const repoFilter = repoName ? sql`AND r.name = ${repoName}` : sql``;
   const lastSegment = query.slice(query.lastIndexOf(".") + 1);
-  const run = (match: ReturnType<typeof sql>) => sql<(CiSymbol & { file_path: string; repo_name: string; total: number })[]>`
-    SELECT ${symbolColumns()},
-           f.path AS file_path, r.name AS repo_name, (count(*) OVER ())::int AS total
+  const run = (match: ReturnType<typeof sql>) => sql<ShortNameMatches["symbols"]>`
+    SELECT ${symbolColumns()}, f.path AS file_path, r.name AS repo_name
     FROM ci_symbols s
     JOIN ci_files f ON f.id = s.file_id
     JOIN ci_repos r ON r.id = f.repo_id
     WHERE ${match}
     ${repoFilter}
-    ORDER BY r.name = ${repoName ?? null} DESC NULLS LAST, r.name, f.path, s.start_line, s.id
-    LIMIT ${limit}
+    ${symbolOrder()}
   `;
-  const strip = (rows: (CiSymbol & { file_path: string; repo_name: string; total: number })[]) =>
-    rows.map(({ total: _, ...row }) => row);
   const suffix = await run(sql`right(s.qualified_name, ${query.length + 1}) IN (${"." + query}, ${"/" + query})`);
-  if (suffix.length > 0) return { matchedBy: "suffix", total: suffix[0].total, symbols: strip(suffix) };
+  if (suffix.length > 0) return { matchedBy: "suffix", symbols: suffix };
   if (!lastSegment) return null;
   const byName = await run(sql`s.name = ${lastSegment}`);
-  if (byName.length > 0) return { matchedBy: "name", total: byName[0].total, symbols: strip(byName) };
-  return null;
+  return byName.length > 0 ? { matchedBy: "name", symbols: byName } : null;
 }
 
 /** Resolve a symbol by its DB id, with file_path + repo_name joined in.

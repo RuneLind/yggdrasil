@@ -1,8 +1,10 @@
 import { inSnapshot } from "../db/connection.ts";
-import { findSymbolByQualifiedName, getSymbolById, type CiSymbol } from "../db/symbols.ts";
+import { getSymbolById } from "../db/symbols.ts";
 import { getImpact as getImpactEdges, type EdgeResolution } from "../db/edges.ts";
 import { timed, type ImpactTracer } from "../tracing/trace.ts";
+import { mergeBest } from "./affected.ts";
 import { classifyArchetype, filterByArchetypeExclude, type Archetype } from "./archetype.ts";
+import { lookupSymbols, overloadOf, type Overload, type SymbolCandidates, type Target } from "./lookup.ts";
 
 export interface ImpactResult {
   symbol: {
@@ -15,6 +17,18 @@ export interface ImpactResult {
   };
   affected: ImpactEntry[];
   archetype_counts: Partial<Record<Archetype, number>>;
+}
+
+/** The answer for a name several symbols share. The counts are taken before `archetypeExclude`. */
+export interface JoinedImpactResult {
+  /** The first of `overloads`. */
+  symbol: ImpactResult["symbol"];
+  /** Each symbol with the size of its own blast radius, the other overloads left out. */
+  overloads: Array<Overload & { affected: number }>;
+  affected_total: number;
+  archetype_counts: ImpactResult["archetype_counts"];
+  /** Never an overload itself. `overloads`: the `n` of each overload whose blast radius holds the entry. */
+  affected: Array<ImpactEntry & { overloads: number[] }>;
 }
 
 export interface ImpactEntry {
@@ -62,31 +76,30 @@ const CONFIDENCE_BUCKETS: Array<{ min: number; max: number }> = [
   { min: 0.0, max: 0.2 },
 ];
 
-type ResolvedTarget = CiSymbol & { file_path: string; repo_name: string };
-
 interface ImpactCoreOptions {
   tracer?: ImpactTracer;
   archetypeExclude?: Archetype[];
 }
 
-/** Analyze blast radius for a symbol, resolving it by qualified name (takes the
- *  deterministic first match — see findSymbolByQualifiedName). */
+/**
+ * Analyze the blast radius of the symbols `name` means (see lookupSymbols): one symbol, the
+ * joined answer when several share the qualified name, or candidates. Null when nothing
+ * matches; throws NoSymbolAtLineError when `line` is given and none of them starts there.
+ */
 export async function analyzeImpact(
-  qualifiedName: string,
-  options?: { repo?: string; maxDepth?: number; tracer?: ImpactTracer; archetypeExclude?: Archetype[] },
-): Promise<ImpactResult | null> {
-  const maxDepth = options?.maxDepth ?? 3;
-  const tracer = options?.tracer;
-  tracer?.setQuery(qualifiedName, maxDepth, options?.repo);
+  name: string,
+  options?: { repo?: string; line?: number; maxDepth?: number; tracer?: ImpactTracer; archetypeExclude?: Archetype[] },
+): Promise<ImpactResult | JoinedImpactResult | SymbolCandidates | null> {
+  const { repo, line, maxDepth = 3, tracer, archetypeExclude } = options ?? {};
+  tracer?.setQuery(name, maxDepth, repo);
 
   return inSnapshot(async () => {
-    const symbols = await timed(tracer, "lookup", findSymbolByQualifiedName(qualifiedName, options?.repo));
-    if (symbols.length === 0) return null;
-
-    return impactForTarget(symbols[0], maxDepth, {
-      tracer,
-      archetypeExclude: options?.archetypeExclude,
-    });
+    const found = await timed(tracer, "lookup", lookupSymbols(name, { repo, line }));
+    if (!found || "candidates" in found) return found;
+    const { matches } = found;
+    return matches.length === 1
+      ? impactForTarget(matches[0], maxDepth, { tracer, archetypeExclude })
+      : impactForOverloads(matches, maxDepth, { tracer, archetypeExclude });
   });
 }
 
@@ -125,28 +138,18 @@ function compareImpact(a: ImpactEntry, b: ImpactEntry): number {
   );
 }
 
-/** Shared blast-radius core: traverse incoming edges from a resolved target, score
- *  by depth, tag archetypes, and (optionally) record the trace. */
-async function impactForTarget(
-  target: ResolvedTarget,
-  maxDepth: number,
-  options: ImpactCoreOptions,
-): Promise<ImpactResult> {
-  const tracer = options.tracer;
-  tracer?.setStart(target.id, target.qualified_name, target.kind);
+const symbolOf = (target: Target): ImpactResult["symbol"] => ({
+  name: target.name,
+  qualified_name: target.qualified_name,
+  kind: target.kind,
+  file_path: target.file_path,
+  repo_name: target.repo_name,
+  archetype: classifyArchetype(target),
+});
 
-  const raw = await timed(tracer, "traversal", getImpactEdges(target.id, maxDepth));
-
-  if (tracer) {
-    const hopCounts = new Map<number, number>();
-    for (const r of raw) hopCounts.set(r.depth, (hopCounts.get(r.depth) ?? 0) + 1);
-    [...hopCounts.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .forEach(([depth, count]) => tracer.recordHop(depth, count));
-  }
-
-  const tScoringStart = performance.now();
-  const taggedAll: ImpactEntry[] = raw.map((r) => ({
+/** Traverse incoming edges from a symbol; score by depth and tag archetypes. In no useful order. */
+async function blastRadius(symbolId: string, maxDepth: number): Promise<ImpactEntry[]> {
+  return (await getImpactEdges(symbolId, maxDepth)).map((r) => ({
     id: r.id,
     name: r.name,
     qualified_name: r.qualified_name,
@@ -161,19 +164,29 @@ async function impactForTarget(
     confidence: confidenceScore(r.depth, r.edge_kind),
     archetype: classifyArchetype(r),
   }));
+}
 
+/** Count, filter and sort an answer's entries, and record them on the trace. */
+function finish<E extends ImpactEntry>(
+  all: E[],
+  { tracer, archetypeExclude }: ImpactCoreOptions,
+): { affected: E[]; archetype_counts: ImpactResult["archetype_counts"] } {
+  const tScoringStart = performance.now();
   // Compute archetype distribution over the pre-filter set so callers can see what
   // got excluded (vital for "why did my filter return 0 hits?" diagnostics).
   const archetype_counts: Partial<Record<Archetype, number>> = {};
-  for (const e of taggedAll) {
-    archetype_counts[e.archetype] = (archetype_counts[e.archetype] ?? 0) + 1;
-  }
+  for (const e of all) archetype_counts[e.archetype] = (archetype_counts[e.archetype] ?? 0) + 1;
 
-  const affected = filterByArchetypeExclude(taggedAll, options.archetypeExclude);
+  const affected = filterByArchetypeExclude(all, archetypeExclude);
   affected.sort(compareImpact);
   tracer?.recordTiming("scoring", performance.now() - tScoringStart);
 
   if (tracer) {
+    const hopCounts = new Map<number, number>();
+    for (const e of all) hopCounts.set(e.depth, (hopCounts.get(e.depth) ?? 0) + 1);
+    [...hopCounts.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .forEach(([depth, count]) => tracer.recordHop(depth, count));
     for (const bucket of CONFIDENCE_BUCKETS) {
       const count = affected.filter((a) => {
         // Top bucket [0.8, 1.0] is closed on the right; others half-open [min, max).
@@ -197,17 +210,37 @@ async function impactForTarget(
       })),
     );
   }
+  return { affected, archetype_counts };
+}
 
+async function impactForTarget(target: Target, maxDepth: number, options: ImpactCoreOptions): Promise<ImpactResult> {
+  const { tracer } = options;
+  tracer?.setStart(target.id, target.qualified_name, target.kind);
+  const all = await timed(tracer, "traversal", blastRadius(target.id, maxDepth));
+  const { affected, archetype_counts } = finish(all, options);
+  return { symbol: symbolOf(target), affected, archetype_counts };
+}
+
+/** One traversal per overload, joined to one entry per affected symbol. The trace starts at the first overload. */
+async function impactForOverloads(targets: Target[], maxDepth: number, options: ImpactCoreOptions): Promise<JoinedImpactResult> {
+  const { tracer } = options;
+  tracer?.setStart(targets[0].id, targets[0].qualified_name, targets[0].kind);
+
+  const own = new Set(targets.map((t) => t.id));
+  const radii = await timed(tracer, "traversal", (async () => {
+    const out: ImpactEntry[][] = [];
+    for (const t of targets) out.push((await blastRadius(t.id, maxDepth)).filter((e) => !own.has(e.id)));
+    return out;
+  })());
+
+  const all = mergeBest(radii.map((affected, i) => ({ source: i + 1, affected })))
+    .map(({ entry, sources }) => ({ ...entry, overloads: sources }));
+  const { affected, archetype_counts } = finish(all, options);
   return {
-    symbol: {
-      name: target.name,
-      qualified_name: target.qualified_name,
-      kind: target.kind,
-      file_path: target.file_path,
-      repo_name: target.repo_name,
-      archetype: classifyArchetype(target),
-    },
-    affected,
+    symbol: symbolOf(targets[0]),
+    overloads: targets.map((t, i) => ({ ...overloadOf(t, i), affected: radii[i].length })),
+    affected_total: all.length,
     archetype_counts,
+    affected,
   };
 }

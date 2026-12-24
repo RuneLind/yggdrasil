@@ -63,7 +63,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
     const r = await call(IFACE, a.name) as Reply;
     expect(r.symbol).toBeUndefined();
     expect(r.total).toBe(12);
-    expect(r.note).toBe("several symbols match; call symbol_context again with one qualified_name");
+    expect(r.note).toBe("several symbols match; call again with one qualified_name");
     expect(r.candidates!.map((c) => c.qualified_name)).toEqual(
       Array.from({ length: 10 }, (_, i) => `src/p${String(i).padStart(2, "0")}/view.${IFACE}`),
     );
@@ -75,7 +75,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
     expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`src/hooks/${FN}.${FN}`]);
     expect(r.total).toBe(1);
     expect(r.note).toBe(
-      "one symbol matches by name only, not by the qualified-name suffix; call symbol_context again with its qualified_name",
+      "one symbol matches by name only, not by the qualified-name suffix; call again with its qualified_name",
     );
   });
 
@@ -122,23 +122,23 @@ describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its const
     expect(r.symbol).toMatchObject({ qualified_name: `p.q.${SVC}`, kind: "class" });
   });
 
-  test("a dotted query matching a class and its own constructors by name only lists them all with the name-only note", async () => {
-    for (const [cls, total] of [[ONE, 2], [SVC, 3]] as const) {
+  test("a dotted query matching a class and its own constructors by name only lists the class alone with the name-only note", async () => {
+    for (const cls of [ONE, SVC]) {
       const r = await call(`nowhere.${cls}`, j.name) as Reply;
       expect(r.symbol).toBeUndefined();
-      expect(r.total).toBe(total);
-      expect(r.candidates!.map((c) => c.qualified_name)[0]).toBe(`p.q.${cls}`);
-      expect(r.candidates!.length).toBe(total);
+      expect(r.total).toBe(1);
+      expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`p.q.${cls}`]);
       expect(r.note).toBe(
-        "one symbol matches by name only, not by the qualified-name suffix; call symbol_context again with its qualified_name",
+        "one symbol matches by name only, not by the qualified-name suffix; call again with its qualified_name",
       );
     }
   });
 
-  test("a match besides the class and its constructors keeps the candidate list", async () => {
+  test("a match besides the class and its constructors gives candidates, the constructors left out", async () => {
     const r = await call(MIX, j.name) as Reply;
     expect(r.symbol).toBeUndefined();
-    expect(r.total).toBe(3);
-    expect(r.note).toBe("several symbols match; call symbol_context again with one qualified_name");
+    expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`p.q.${MIX}`, `r.${MIX}`]);
+    expect(r.total).toBe(2);
+    expect(r.note).toBe("several symbols match; call again with one qualified_name");
   });
 });

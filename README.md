@@ -276,15 +276,48 @@ The server exposes 10 tools over streamable HTTP on port 9130:
 | Tool | Description | Example use |
 |------|-------------|-------------|
 | `search` | Hybrid search (FTS + semantic + name match via RRF). A result from a github.com repo carries `commit` and `github_url` (the commit its lines were indexed from). Optional `trace` arg attaches a trace pointer URL — see [Tracing](#tracing). | "Find code related to payment processing" |
-| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`). The symbol and each neighbour from a github.com repo carry `commit` and `github_url`. When no symbol has exactly the given qualified name, it falls back to the symbols whose qualified name ends with it at a `.` or `/`, else (none) to those whose name is its last `.`-segment, within `repo` when given: one suffix match, or one name match for a query without a `.`, returns that symbol's context, and a class matched together with its own constructors (Java `p.Svc` and `p.Svc.Svc`) counts as one match on the class; otherwise `{ candidates, total, note }` lists at most 10 (`qualified_name`, `kind`, `file`, `lines`, link), by repo, path and line, with no context. A query with a `.` whose one match is by name only gets the name-only note instead of context; when that match is a class with its own constructors, the list holds the class and each constructor and `total` counts them all. `impact` stays on exact match. | "What calls this method? What does it extend?" |
-| `impact` | Blast radius — what breaks if this symbol changes? Each result is tagged with an `archetype` (controller/service/mapper/dto/entity/repository/test/…) so an agent can filter the noise with `archetype_exclude`, and carries the `edge_kind` and `resolution` (`local`/`static`/`typed`/`chain`/`super`, `null` for other kinds) of the edge that reached it. Dispatch: `impact(FooImpl.bar)` also lists the callers of every `Foo.bar` it overrides, as `calls` with `via` naming `Foo.bar`; `impact(Foo.bar)` lists each implementation once with `edge_kind` `overrides`, then its callers. A dispatched call is kept only when the method's class (or a subclass of it) can be the call's receiver type, `super` calls never dispatch, and the changed symbol never lists itself. Ordered by confidence, depth, qualified name and file. Optional `trace` arg. | "If I change Behandling, what's affected? (excluding tests and controllers)" |
+| `symbol_context` | 360-degree view of a symbol: callers, callees, inheritance, and for a method the ancestor methods it overrides (`overrides`) and its implementations (`overridden_by`). The symbol and each neighbour from a github.com repo carry `commit` and `github_url`. Takes a qualified name, a short name and `line`, and answers for every overload: see [Names and overloads](#names-and-overloads). | "What calls this method? What does it extend?" |
+| `impact` | Blast radius — what breaks if this symbol changes? Each result is tagged with an `archetype` (controller/service/mapper/dto/entity/repository/test/…) so an agent can filter the noise with `archetype_exclude`, and carries the `edge_kind` and `resolution` (`local`/`static`/`typed`/`chain`/`super`, `null` for other kinds) of the edge that reached it. Dispatch: `impact(FooImpl.bar)` also lists the callers of every `Foo.bar` it overrides, as `calls` with `via` naming `Foo.bar`; `impact(Foo.bar)` lists each implementation once with `edge_kind` `overrides`, then its callers. A dispatched call is kept only when the method's class (or a subclass of it) can be the call's receiver type, `super` calls never dispatch, and the changed symbol never lists itself. Ordered by confidence, depth, qualified name and file. Takes the same names and `line` as `symbol_context`: see [Names and overloads](#names-and-overloads). Java and Kotlin constructor calls (`new Foo()`, `Foo()`) are not in the graph: a constructor's own name gives 0, and its class shows who imports or extends it, not who creates one; `search_pattern` finds those. Optional `trace` arg. | "If I change Behandling, what's affected? (excluding tests and controllers)" |
 | `detect_changes` | Map a git diff to changed symbols and the callers of each (archetype, `edge_kind` and `resolution` per entry; calls/overrides sort above imports). See [detect_changes](#detect_changes). Optional `trace` arg. | "Who calls what this PR changes?" |
 | `analyze_ticket` | One round-trip orchestration over `search` → `symbol_context` → `impact` per top candidate. Returns ticket → top symbols + caller/callee/inheritance + blast radius (archetype-tagged) + affected tests. `callers` holds the direct callers, then the callers that reach the symbol by dispatch, with `via`. | "Analyze this Jira ticket and tell me what to touch" |
 | `file_outline` | All symbols in a file with hierarchy and signatures | "Show me the structure of this file" |
-| `read_source` | Read source code of an indexed file with line numbers. For a repo whose `origin` is a github.com https URL, the answer opens with `commit:` (the working tree's `git rev-parse HEAD`) and `github_url:` lines. `end_line` is clamped to the file's last line; a `start_line` past it, or an `end_line` before `start_line`, gets a one-line refusal with no link. A fractional line number is refused as an invalid argument. Says so when the repo's tree is missing on the server. | "Show me lines 30-60 of BehandlingService.java" |
+| `read_source` | Read source code of an indexed file with line numbers. For a repo whose `origin` is a github.com https URL, the answer opens with `commit:` (the working tree's `git rev-parse HEAD`) and `github_url:` lines. `end_line` is clamped to the file's last line; a `start_line` past it, or an `end_line` before `start_line`, gets a one-line error with no link. A fractional line number is refused as an invalid argument. Says so when the repo's tree is missing on the server. | "Show me lines 30-60 of BehandlingService.java" |
 | `list_repos` | List all indexed repositories with metadata; with a repo sync, each listed repo also carries its `sync` state (a repo whose first clone failed appears with `sync` only) | "What repos are indexed?" |
 | `search_pattern` | Text/regex search across indexed source files (delegates to ripgrep). Repos whose tree is missing on the server are named in `missing_trees`. Optional `trace` arg. | "Find all uses of `BigDecimal.ZERO`" |
 | `list_files` | List files in an indexed repo, filterable by directory and glob | "What `.kt` files live under `service/`?" |
+
+Each tool with a `repo` argument answers a repo that is not indexed with an MCP error (`isError: true`). A missing file or source tree, a refused path or line range, a `line` where no overload starts, a bad ref and a broken search pattern are errors too. "No symbol found", "No matches found" and `candidates` are answers, not errors.
+
+### Names and overloads
+
+`symbol_context` and `impact` read `qualified_name` in the same way:
+
+1. The symbols with exactly that qualified name. If there are none, those whose qualified name ends with it at a `.` or `/`; if there are none either, those whose name is its last `.`-segment. All within `repo`, when it is given.
+2. A constructor whose class is also a match is left out (Java `p.Svc` and `p.Svc.Svc` both end with `Svc`), so a class name answers with the class.
+3. Symbols with the same qualified name in the same repo are one answer. Overloads share a name, and so do same-named local variables in one class.
+4. Several names, or one name in several repos, give `{ candidates, total, note }` and nothing else: at most 10, by repo, path and line, each with `qualified_name`, `kind`, `file`, `lines`, a link and the number of `overloads`. The note says how to choose one: with its `qualified_name`, or with `repo`. A query with a `.` that matches by its last segment only always gives candidates, so `WrongClass.getData` never answers for another class.
+
+When one symbol has the name, the answer is about that symbol. When several share it, the answer joins them:
+
+```jsonc
+// impact
+{
+  "symbol": { "name": "getData", /* the first overload */ },
+  "overloads": [
+    { "n": 1, "kind": "function", "file": "melosys-api/…/Prosessinstans.kt", "line": 70, "signature": "…", "affected": 0 },
+    { "n": 2, "kind": "function", "file": "melosys-api/…/Prosessinstans.kt", "line": 77, "signature": "…", "affected": 353 }
+  ],
+  "affected_total": 432,      // different symbols; the overloads' own counts overlap
+  "archetype_counts": { /* over the joined list */ },
+  "affected": [ { /* an entry */ "overloads": [2, 5] } ]   // the n of each overload that reaches it
+}
+```
+
+The overloads themselves are not in `affected` and not counted, also when one calls another. An entry that several overloads reach is kept once, as the strongest of them (a call before an import, then by confidence). All counts are taken before `archetype_exclude`.
+
+In `symbol_context`, `overloads` has `callers`, the number of different symbols that call it, and each row in `callers`, `callees` and the other lists has `overload`, the `n` it belongs to. Calls between overloads are listed.
+
+`line` picks the overload that starts on that line, and the answer is then the one for a single symbol. It also holds the other overloads that call it, so `impact` can list more than the overload's count in the joined answer.
 
 ### detect_changes
 
@@ -503,7 +536,7 @@ The integration tests write to the database in `DATABASE_URL` and create and dro
 
 `YGGDRASIL_REAL_INDEX_TESTS=1` turns on 4 more tests, in `tests/archetype.integration.test.ts` and `tests/hybrid-search.integration.test.ts`. They only read, and need a database that holds an index of melosys-api with embeddings.
 
-`bun run check:stability <database-url> <repo-path> <qualified-name>` polls `impact` on one symbol while a copy of the repo is indexed twice (one changed file, then in full). It exits 1 when an answer is neither the one before the run nor the one after it, when a run indexed no files or ended before any answer came back, and on any other error. When a run itself changes the answer, the difference is printed and is not a failure. Give it an empty, migrated throwaway database, with the URL written plainly as `postgresql://user:password@host:port/database` and special characters in the user and the password percent-encoded. It refuses (exit 2) any other form, the shared default, the databases `DATABASE_URL` and `DB_URL` name, and a database that holds other repos. It deletes its repo and its copy, or says what it left behind, also when SIGINT (Ctrl-C), SIGTERM or SIGHUP ends it; it then exits 130, 143 or 129. A further signal during the clean-up, which takes seconds at most, changes nothing.
+`bun run check:stability <database-url> <repo-path> <qualified-name>` polls `impact` on one symbol while a copy of the repo is indexed twice (one changed file, then in full). It exits 1 when an answer is neither the one before the run nor the one after it (for a name that several overloads share, their list and counts, the total and each entry's overloads are compared too), when a run indexed no files or ended before any answer came back, and on any other error. When a run itself changes the answer, the difference is printed and is not a failure. Give it an empty, migrated throwaway database, with the URL written plainly as `postgresql://user:password@host:port/database` and special characters in the user and the password percent-encoded. It refuses (exit 2) any other form, the shared default, the databases `DATABASE_URL` and `DB_URL` name, and a database that holds other repos. It deletes its repo and its copy, or says what it left behind, also when SIGINT (Ctrl-C), SIGTERM or SIGHUP ends it; it then exits 130, 143 or 129. A further signal during the clean-up, which takes seconds at most, changes nothing.
 
 CI (`.github/workflows/ci.yml`) runs the type check and the integration tests on every pull request and every push to main, without the 4 real-index tests.
 
@@ -607,7 +640,10 @@ src/
 │   └── edge-resolver.ts      Store call sites; rebuild call/inheritance edges repo-wide
 ├── search/
 │   ├── hybrid-search.ts      RRF over FTS + semantic + name
-│   ├── impact.ts             Blast radius (recursive CTE) + archetype tagging
+│   ├── lookup.ts             Name → symbols or candidates, for symbol_context and impact
+│   ├── impact.ts             Blast radius (recursive CTE) + archetype tagging, joined over overloads
+│   ├── affected.ts           Order and merge of several blast radii
+│   ├── links.ts              commit + github_url on result rows
 │   ├── archetype.ts          Name+path heuristics → archetype classification
 │   ├── analyze-ticket.ts     Ticket → candidate symbols + context bundle
 │   └── detect-changes.ts     Git diff → affected symbols

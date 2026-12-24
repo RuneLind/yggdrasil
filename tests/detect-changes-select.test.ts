@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
-import { compareAffected, dropLocalFields, mergeAffected, selectChangedSymbols } from "../src/search/detect-changes.ts";
+import { compareAffected, mergeAffected } from "../src/search/affected.ts";
+import { dropLocalFields, selectChangedSymbols } from "../src/search/detect-changes.ts";
 import type { ImpactEntry } from "../src/search/impact.ts";
 
 const sym = (id: string, kind: string, parent_id: string | null, start_line: number, end_line: number) => ({

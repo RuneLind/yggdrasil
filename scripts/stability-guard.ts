@@ -42,16 +42,32 @@ function normalHost(raw: string): string | null {
 }
 
 /** A comma before the `@` is harmless: postgres.js looks for a host list after the first `@` only. */
-const PLAIN_URL = /^(?:postgres|postgresql):\/\/(?:[^\s@/?#\\]+@)?([^\s@/?#,\\:]+):([1-9]\d{0,4})\/([A-Za-z0-9_-]+)$/i;
+const PLAIN_URL = /^(?:postgres|postgresql):\/\/(?:([^\s@/?#\\]+)@)?([^\s@/?#,\\:]+):([1-9]\d{0,4})\/([A-Za-z0-9_-]+)$/i;
 /** Labels of letters, digits, `-` and `_`; the last starts with a letter, since `127.1` and `0x7f.1` are addresses. */
 const HOST_NAME = /^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?\.)*[a-z](?:[a-z0-9_-]*[a-z0-9_])?$/i;
+
+/** Postgres cuts a longer database name to this many bytes, so two that differ later are one database. */
+const MAX_NAME_BYTES = 63;
+const asPostgresCuts = (name: string) => Buffer.from(name).subarray(0, MAX_NAME_BYTES).toString("latin1");
+
+/** Whether postgres.js can percent-decode the user and the password. */
+function decodes(credentials: string): boolean {
+  try {
+    decodeURIComponent(credentials);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The database a plain URL names; null when a part is missing, or postgres.js could read it another way. */
 function readPlain(url: string): Database | null {
   const parts = PLAIN_URL.exec(url);
-  if (!parts || !(isIPv4(parts[1]) || HOST_NAME.test(parts[1])) || Number(parts[2]) > 65535) return null;
-  const host = normalHost(parts[1]);
-  return host ? { host, port: Number(parts[2]), database: parts[3] } : null;
+  if (!parts) return null;
+  const [, credentials = "", name, port, database] = parts;
+  if (!(isIPv4(name) || HOST_NAME.test(name)) || Number(port) > 65535 || !decodes(credentials)) return null;
+  const host = normalHost(name);
+  return host ? { host, port: Number(port), database } : null;
 }
 
 /**
@@ -94,7 +110,7 @@ function readLoosely(raw: string, env: Env): Candidates | null {
 }
 
 const mayBe = (db: Database, other: Candidates) =>
-  other.hosts.includes(db.host) && other.ports.includes(db.port) && other.databases.includes(db.database);
+  other.hosts.includes(db.host) && other.ports.includes(db.port) && other.databases.map(asPostgresCuts).includes(asPostgresCuts(db.database));
 
 /**
  * Why the script must not run on `url`, or null when it may: `url` must be plain, and be

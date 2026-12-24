@@ -37,6 +37,9 @@ public class Svc {
     public int hentFrobnikert() { ${body} }
 
     int helper() { return 2; }
+
+    int lagre(int x) { return x; }
+    int lagre(String s) { return 0; }
 }
 `;
 const caller = (names: string[]) => `package p;
@@ -44,7 +47,7 @@ const caller = (names: string[]) => `package p;
 class Caller {
     private Svc svc;
 
-${names.map((n) => `    int ${n}() { return svc.hentFrobnikert(); }\n`).join("")}}
+${names.map((n) => `    int ${n}() { return svc.hentFrobnikert() + svc.lagre(1) + svc.lagre("a"); }\n`).join("")}}
 `;
 
 const READERS = [
@@ -53,6 +56,8 @@ const READERS = [
   // after it have a snapshot of their own, also when the tool has none.]
   ["impact", { qualified_name: "p.Svc.hentFrobnikert" }, "WITH RECURSIVE impact"],
   ["symbol_context", { qualified_name: "p.Svc.hentFrobnikert" }, "ci_edges"],
+  ["impact", { qualified_name: "Svc.lagre" }, "WITH RECURSIVE impact"],
+  ["symbol_context", { qualified_name: "Svc.lagre" }, "ci_edges"],
   ["detect_changes", {}, "ORDER BY s.start_line, s.id"],
   ["analyze_ticket", { ticket: "hentFrobnikert" }, "ci_edges"],
   ["file_outline", { path: SVC }, "WHERE file_id ="],
@@ -139,7 +144,7 @@ describe.skipIf(!RUN)("a pool with one connection", () => {
     expect(full).toMatchObject({ changedFiles: 2, totalSymbols: first.totalSymbols, totalEdges: first.totalEdges });
   }, 60_000);
 
-  test.each(READERS.map((r) => [r[0], r[1]] as const))("%s answers as on the default pool", async (reader, args) => {
+  test.each(READERS.map((r) => [r[0], r[1]] as const))("%s %j answers as on the default pool", async (reader, args) => {
     await repo.write({ [SVC]: svc() });
     await indexRepo(repo.config, { skipEmbeddings: true });
     await repo.write({ [SVC]: svc("return 3;") }); // an uncommitted change, for detect_changes
@@ -151,7 +156,7 @@ describe.skipIf(!RUN)("a pool with one connection", () => {
 });
 
 describe.skipIf(!RUN)("an index run that commits in the middle of a reader", () => {
-  test.each(READERS)("%s: the answer is the one from before the run", async (reader, args, marker) => {
+  test.each(READERS)("%s %j: the answer is the one from before the run", async (reader, args, marker) => {
     const repo = await gitFixture();
     const proxy = await pausingProxy(URL_, marker);
     try {
