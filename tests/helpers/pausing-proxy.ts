@@ -1,10 +1,11 @@
 import net from "node:net";
 
 /**
- * A TCP proxy in front of Postgres that shows `onSend` everything the client sends, as
- * text, and passes it on once `onSend` has settled. Until then the client waits for its
- * answer, so the database is as the client's earlier statements left it. When `onSend`
- * throws, the connection is cut and nothing more reaches the database.
+ * A TCP proxy in front of Postgres that shows `onSend` each chunk the client sends, as
+ * text, and passes it on once `onSend` has settled. A chunk is one write of the client's
+ * and can hold several statements, those it sent without waiting for an answer: the
+ * proxy stops before the chunk, not between its statements. When `onSend` throws, the
+ * connection is cut and nothing more reaches the database.
  */
 export async function statementProxy(databaseUrl: string, onSend: (sent: string) => void | Promise<void>) {
   const target = new URL(databaseUrl);

@@ -15,7 +15,8 @@ import { pausingProxy, statementProxy } from "./helpers/pausing-proxy.ts";
  * An index run is one transaction and each of the five readers reads one snapshot:
  * - both work on a pool of one connection, where a query outside the transaction would hang;
  * - a run that commits between two queries of a reader does not change its answer;
- * - nothing of a run is visible before its one commit, whichever statement it has reached;
+ * - nothing of a run is visible before its one commit, each time the run sends something,
+ *   and in a run large enough to refresh the statistics after each time it does;
  * - a run that fails, refuses or loses its connection leaves the old index as it was;
  * - two runs of one repo at once leave no symbol twice;
  * - a run that waited for another reads the tree after the wait;
@@ -268,8 +269,31 @@ describe.skipIf(!RUN)("before a run's commit", () => {
   const run = (url: string) =>
     runReader("index", { config: { ...repo.config, languages }, options: { skipEmbeddings: true } }, { DATABASE_URL: url });
 
+  /**
+   * Run through the proxy, and compare the index with the old one before what the run sends is
+   * passed on, each time `stopAt` picks. What a run has committed stays visible at every later stop.
+   */
+  const watch = async (stopAt: (text: string, previous: string) => boolean) => {
+    const sent: string[] = [];
+    let visibleAt: string | undefined;
+    const proxy = await statementProxy(URL_, async (text) => {
+      const previous = sent.at(-1) ?? "";
+      if (previous.includes(COMMIT)) return;
+      sent.push(text);
+      if (visibleAt === undefined && stopAt(text, previous) && (await dump(repo.name)) !== before) {
+        visibleAt = `write ${sent.length}: ${text.replace(/[^ -~]+/g, " ").slice(0, 200)}`;
+      }
+    });
+    try {
+      const result = JSON.parse(await run(proxy.url));
+      return { result, sent, visibleAt };
+    } finally {
+      proxy.close();
+    }
+  };
+
   // An older extractor version drops every file first and stamps the new version last.
-  test.each(["incremental", "older extractor version"])("no statement of a run finds a change visible outside it: %s", async (kind) => {
+  test.each(["incremental", "older extractor version"])("nothing of a run is visible outside it, each time it sends something: %s", async (kind) => {
     if (kind !== "incremental") {
       await sql`UPDATE ci_repos SET extractor_version = ${EXTRACTOR_VERSION - 1} WHERE name = ${repo.name}`;
       before = await dump(repo.name);
@@ -278,29 +302,37 @@ describe.skipIf(!RUN)("before a run's commit", () => {
     expect(Object.keys(old).toSorted()).toEqual(await indexTables());
     expect(Object.keys(old).filter((table) => old[table].length === 0)).toEqual([]);
 
-    const sent: string[] = [];
-    let visibleAt: string | undefined;
-    const proxy = await statementProxy(URL_, async (text) => {
-      if (sent.at(-1)?.includes(COMMIT)) return;
-      sent.push(text);
-      if (visibleAt === undefined && (await dump(repo.name)) !== before) {
-        visibleAt = `statement ${sent.length}: ${text.replace(/[^ -~]+/g, " ").slice(0, 200)}`;
-      }
+    const { sent, visibleAt } = await watch(() => true);
+    expect(visibleAt).toBeUndefined();
+    // The proxy saw the run from its first write to its commit, and that commit made it visible.
+    const at = (text: string) => sent.findIndex((s) => s.includes(text));
+    const order = ["INSERT INTO ci_repos", "INSERT INTO ci_symbols", "INSERT INTO ci_edges", "SET content_hash = $1", "SET last_commit", COMMIT];
+    expect(order.map(at)).not.toContain(-1);
+    expect(order.map(at)).toEqual(order.map(at).toSorted((a, b) => a - b));
+    expect(at(COMMIT)).toBe(sent.length - 1);
+    const now = JSON.parse(await dump(repo.name));
+    for (const table of ["ci_repos", "ci_files", "ci_symbols", "ci_edges"]) expect(now[table]).not.toEqual(old[table]);
+  }, 60_000);
+
+  test("a run of over 500 changed files has nothing visible after each of its three ANALYZEs, nor when it sends its commit", async () => {
+    await repo.write(Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`src/main/java/p/C${i}.java`, `package p;\nclass C${i} {}\n`])));
+    const ANALYZE = "ANALYZE ci_repos";
+    const stops: string[] = [];
+    let writes = 0;
+    const { result, sent, visibleAt } = await watch((text, previous) => {
+      const stop = previous.includes(ANALYZE) ? "after ANALYZE" : text.includes(COMMIT) ? "commit" : ++writes % 500 === 0 ? "sample" : undefined;
+      if (stop) stops.push(stop);
+      return stop !== undefined;
     });
-    try {
-      await run(proxy.url);
-      expect(visibleAt).toBeUndefined();
-      // The proxy saw the run from its first write to its commit, and that commit made it visible.
-      const at = (text: string) => sent.findIndex((s) => s.includes(text));
-      const order = ["INSERT INTO ci_repos", "INSERT INTO ci_symbols", "INSERT INTO ci_edges", "SET content_hash = $1", "SET last_commit", COMMIT];
-      expect(order.map(at)).not.toContain(-1);
-      expect(order.map(at)).toEqual(order.map(at).toSorted((a, b) => a - b));
-      expect(at(COMMIT)).toBe(sent.length - 1);
-      const now = JSON.parse(await dump(repo.name));
-      for (const table of ["ci_repos", "ci_files", "ci_symbols", "ci_edges"]) expect(now[table]).not.toEqual(old[table]);
-    } finally {
-      proxy.close();
-    }
+    expect(visibleAt).toBeUndefined();
+    expect(result).toMatchObject({ changedFiles: 502 });
+    expect(stops.filter((s) => s !== "sample")).toEqual(["after ANALYZE", "after ANALYZE", "after ANALYZE", "commit"]);
+    // After 50 files, after 500 with two to go, and before the edges.
+    const next = sent.flatMap((text, i) => (text.includes(ANALYZE) ? [sent.slice(i + 1)] : []));
+    const has = (text: string) => next.map((rest) => rest.some((s) => s.includes(text)));
+    expect(has("INSERT INTO ci_symbols")).toEqual([true, true, false]);
+    expect(has("DELETE FROM ci_edges")).toEqual([true, true, true]);
+    expect(await dump(repo.name)).not.toBe(before);
   }, 60_000);
 
   test("a run cut off with every statement but its commit done leaves the old index", async () => {
