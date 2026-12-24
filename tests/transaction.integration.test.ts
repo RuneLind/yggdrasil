@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { inSnapshot, inTransaction, sql } from "../src/db/connection.ts";
 import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
+import { childEnv } from "./helpers/child-env.ts";
 
 /**
  * `sql` follows the transaction the calling code runs in (src/db/connection.ts).
@@ -129,6 +130,55 @@ describe.skipIf(!RUN)("a transaction whose connection is cut", () => {
     await Promise.allSettled(Array.from({ length: 10 }, () => sql`SELECT 1`));
     expect(await Promise.all(Array.from({ length: 20 }, () => inSnapshot(async () => (await sql`SELECT 1 AS x`)[0].x)))).toEqual(Array(20).fill(1));
   });
+});
+
+describe.skipIf(!RUN)("a connection lost at an exact step of a transaction", () => {
+  const ANY_END = ["resolves", "throws", "catches, resolves", "catches, queries again", "never settles"];
+  const LOST = expect.stringMatching(/^rejects: .*CONNECTION_CLOSED/);
+  const STATES: [when: string, ends: string[]][] = [
+    ["BEGIN sent", ["resolves"]], // the function is never called
+    ["BEGIN answered", ["resolves"]],
+    ["between queries", ANY_END],
+    ["before a query goes out", ANY_END],
+    ["query queued", ANY_END],
+    ["during a query", ANY_END],
+    ["during a query, by a socket error", ANY_END],
+    ["during a query, by the server", ANY_END],
+    ["with the last answer", ANY_END],
+    // "end" is the COMMIT, or the ROLLBACK of a function that throws.
+    ["end queued", ["resolves", "throws"]],
+    ["end sent", ["resolves", "throws"]],
+    ["end answered", ["resolves", "throws"]],
+    ["after it", ["resolves", "throws"]],
+  ];
+  const lose = async (when: string, end: string, poolMax: number) => {
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/helpers/lost-connection.ts`, when, end], {
+      env: childEnv({ DATABASE_URL: process.env.DATABASE_URL || DEFAULT_DATABASE_URL, YGGDRASIL_DB_POOL_MAX: String(poolMax) }),
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    return JSON.parse(await new Response(child.stdout).text());
+  };
+
+  test.each([1, 10].flatMap((poolMax) => STATES.map(([when, ends]) => [when, poolMax, ends] as const)))(
+    "%s, pool of %i: the caller is told, nothing is thrown outside, the pool goes on and the lock is free",
+    async (when, poolMax, ends) => {
+      const seen: unknown[] = [];
+      // Three at a time: each opens up to eleven connections, of the server's hundred.
+      for (let i = 0; i < ends.length; i += 3) {
+        seen.push(...(await Promise.all(ends.slice(i, i + 3).map(async (end) => [end, await lose(when, end, poolMax)]))));
+      }
+      expect(seen).toEqual(ends.map((end) => [end, {
+        caller: when !== "after it" ? LOST : end === "throws" ? "rejects: own failure" : "resolves",
+        called: !when.startsWith("BEGIN"),
+        dropped: 1,
+        uncaught: [],
+        pool: when.endsWith("queued") ? "not checked" : "works",
+        lock: "free",
+      }]));
+    },
+    30_000,
+  );
 });
 
 describe.skipIf(!RUN)("sql used after its transaction has ended", () => {

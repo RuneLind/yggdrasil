@@ -14,6 +14,8 @@ const opened = openPostgres(url, {
   max: Number.isInteger(poolMax) && poolMax > 0 ? poolMax : DEFAULT_POOL_MAX,
   idle_timeout: 20,
   connect_timeout: 10,
+  // In the same step that drops the socket, so no code of ours runs in between.
+  onclose: (connection) => transactionOn.get(connection)?.lose(),
 });
 const pool = opened.sql;
 
@@ -21,25 +23,54 @@ interface OpenTransaction {
   tx: postgres.TransactionSql;
   /** Set once the transaction's function has settled or its connection is lost. */
   ended: boolean;
+  lost: boolean;
+  lose: () => void;
+  /** Pending for a moment after a query failed on the client's side, which can mean that the connection is closing. */
+  closing?: Promise<void>;
 }
+
+/** The transaction last begun on each of the pool's connections, finished or not, by postgres.js's connection id. */
+const transactionOn = new Map<number, OpenTransaction>();
 
 /** The transaction the running code was started in, if any. */
 const current = new AsyncLocalStorage<OpenTransaction>();
 
-function endedError(): Error {
-  return new Error("sql used after its transaction ended: a query was not awaited inside inTransaction/inSnapshot");
+function endedError(open: OpenTransaction): Error {
+  return new Error(
+    open.lost
+      ? "sql used after its transaction lost its connection"
+      : "sql used after its transaction ended: a query was not awaited inside inTransaction/inSnapshot",
+  );
 }
 
 /**
  * postgres.js sends a query when it is first awaited, not when it is built, so one
  * built inside the transaction and awaited after it would run on a connection that may
  * by then serve another caller's transaction. Checks again at the moment of sending.
+ *
+ * A socket error fails the running query a moment before the connection closes. What
+ * postgres.js is given in between stays in the connection's queue and blocks it for its
+ * next user, so after any failure that is not the server's answer the next query waits.
  */
 function guarded<T>(open: OpenTransaction, value: T): T {
   if (value instanceof Promise && "handler" in value) {
     const query = value as unknown as { handler: (q: { reject: (e: Error) => void }) => void };
     const send = query.handler;
-    query.handler = (q) => (open.ended ? q.reject(endedError()) : send(q));
+    query.handler = (q) => {
+      const reject = q.reject;
+      const sendOrReject = () => {
+        if (open.ended) return reject(endedError(open));
+        q.reject = (e) => {
+          if (!(e instanceof pool.PostgresError)) {
+            open.closing ??= new Promise<void>((r) => setTimeout(r, 0)).then(() => void (open.closing = undefined));
+          }
+          reject(e);
+        };
+        send(q);
+      };
+      if (open.closing) void open.closing.then(sendOrReject);
+      else sendOrReject();
+    };
   }
   return value;
 }
@@ -59,7 +90,7 @@ export const sql: postgres.Sql = new Proxy(pool, {
   apply(_target, _this, args: Parameters<typeof pool>) {
     const open = current.getStore();
     if (!open) return pool(...args);
-    if (open.ended) throw endedError();
+    if (open.ended) throw endedError(open);
     return guarded(open, open.tx(...args));
   },
   get(target, prop) {
@@ -81,39 +112,71 @@ export const sql: postgres.Sql = new Proxy(pool, {
 });
 
 /**
- * What a transaction whose connection has closed waits for, unsettled. postgres.js has rejected `begin`
- * by then, but would still send the COMMIT or ROLLBACK on the closed connection, which
- * throws outside any promise (3.4.9: `socket` is null) and ends the process.
+ * `pool.begin`, with `open` entered in `transactionOn` when BEGIN goes out. postgres.js
+ * names a connection only to a query's `onexecute` hook. `begin` sets that hook on the
+ * BEGIN it makes with `pool.unsafe` before its first await.
  */
-const never = () => new Promise<never>(() => {});
+function begin<T>(open: OpenTransaction, mode: string, fn: (tx: postgres.TransactionSql) => Promise<T>) {
+  type Hook = { onexecute: (connection: { id: number }) => unknown };
+  let followed = false;
+  const unsafe = pool.unsafe as (text: string, args: never[], options: Hook) => unknown;
+  const hooked: typeof unsafe = (text, args, options) =>
+    unsafe(text, args, {
+      ...options,
+      onexecute(connection) {
+        followed = true;
+        transactionOn.set(connection.id, open);
+        return options.onexecute(connection);
+      },
+    });
+  pool.unsafe = hooked as typeof pool.unsafe;
+  try {
+    return pool.begin(mode, (tx) => {
+      if (!followed) throw new Error("postgres.js did not say which connection the transaction runs on");
+      return fn(tx);
+    });
+  } finally {
+    pool.unsafe = unsafe as typeof pool.unsafe;
+  }
+}
 
+/**
+ * The end of `fn` makes postgres.js send COMMIT or ROLLBACK. On a closed connection that
+ * throws outside any promise (3.4.9: `socket` is null) and ends the process, so once the
+ * connection is lost, `begin`'s callback never settles and the caller gets `lost`.
+ */
 async function transaction<T>(mode: string, fn: () => Promise<T>): Promise<T> {
   const joined = current.getStore();
   if (joined) {
-    if (joined.ended) throw endedError();
+    if (joined.ended) throw endedError(joined);
     return fn();
   }
-  const open: OpenTransaction = { tx: undefined!, ended: false };
-  let lost = false;
+  const lost = Promise.withResolvers<never>();
+  const open: OpenTransaction = {
+    tx: undefined!,
+    ended: false,
+    lost: false,
+    lose() {
+      open.ended = open.lost = true;
+      const message = "CONNECTION_CLOSED: the database connection was lost during a transaction";
+      lost.reject(Object.assign(new Error(message), { code: "CONNECTION_CLOSED" }));
+    },
+  };
+  const never = new Promise<never>(() => {});
   try {
-    return (await pool.begin(mode, async (tx) => {
+    const done = begin(open, mode, async (tx) => {
+      if (open.lost) return never;
       open.tx = tx;
       try {
-        const result = await current.run(open, fn);
+        return await current.run(open, fn);
+      } finally {
         open.ended = true; // before the commit is sent
-        if (lost) await never();
-        return result;
-      } catch (e) {
-        open.ended = true;
-        // A query fails just before its connection is reported closed.
-        await new Promise((r) => setTimeout(r, 0));
-        if (lost) await never();
-        throw e;
+        if (open.closing) await open.closing;
+        // From here to the COMMIT there are only microtasks, and no connection closes between those.
+        if (open.lost) await never;
       }
-    })) as T;
-  } catch (e) {
-    lost = true; // when `fn` still runs: its connection closed
-    throw e;
+    });
+    return (await Promise.race([done, lost.promise])) as T;
   } finally {
     open.ended = true;
   }
