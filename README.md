@@ -295,7 +295,7 @@ Each tool with a `repo` argument answers a repo that is not indexed with an MCP 
 1. The symbols with exactly that qualified name. If there are none, those whose qualified name ends with it at a `.` or `/`; if there are none either, those whose name is its last `.`-segment. All within `repo`, when it is given.
 2. A constructor whose class is also a match is left out (Java `p.Svc` and `p.Svc.Svc` both end with `Svc`), so a class name answers with the class.
 3. Symbols with the same qualified name in the same repo are one answer. Overloads share a name. So do, for example, a property and a function of one class, same-named local variables, and top-level declarations of one package in several files; the answer calls them all `overloads`.
-4. Several names, or one name in several repos, give `{ candidates, total, note }` and nothing else: at most 10, by repo, path and line, each with `qualified_name`, `kind`, `file`, `lines`, a link and the number of `overloads`. The note says how to choose one: with its `qualified_name`, and `repo` when that name is in several repos. A query with a `.` that matches by its last segment only always gives candidates, and the note says so: `WrongClass.getData` never answers for another class.
+4. Several names, or one name in several repos, give `{ candidates, total, note }` and nothing else: at most 10, by repo, path and line, each with `qualified_name`, `kind`, `file`, `lines`, a link and the number of `overloads`. The note says how to choose one: with its `qualified_name`, and `repo` when that name is in several repos. A query with a `.` that matches by its last segment only always gives candidates, and the note says that no name ends with the whole query: `WrongClass.getData` never answers for another class.
 
 When one symbol has the name, the answer is about that symbol. When several share it, the answer joins them:
 
@@ -313,7 +313,7 @@ When one symbol has the name, the answer is about that symbol. When several shar
 }
 ```
 
-The overloads themselves are not in `affected` and not counted, also when one calls another. An entry that several overloads reach is kept once, with the depth, confidence, edge kind, resolution and `via` of the strongest path (any other edge before an import, then by confidence); `line` shows one overload's own. All counts are taken before `archetype_exclude`.
+The overloads themselves are not in `affected` and not counted, also when one calls another. An entry that several overloads reach is kept once, with the depth, confidence, edge kind, resolution and `via` of one path: each overload's shortest path to it is taken, and of those the strongest is shown (any other edge before an import, then by confidence). All counts are taken before `archetype_exclude`.
 
 In `symbol_context`, `overloads` has `callers`, the number of different symbols that call it, and each row in `callers`, `callees` and the other lists has `overload`, the `n` it belongs to. Calls between overloads are listed.
 

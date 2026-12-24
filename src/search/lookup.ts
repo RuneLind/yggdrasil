@@ -55,9 +55,11 @@ const NAMES_AND_REPOS_NOTE = `several symbols match; call again with one qualifi
 /** `names`: the number of qualified names; `groups`: of candidates, more than `names` when a name is in several repos. */
 function noteFor(names: number, groups: number, lastPartOnly: boolean): string {
   if (lastPartOnly) {
-    const found = names === 1 ? "one qualified name" : `${names} qualified names`;
+    const found = names === 1 ? "one has its last part as its name" : `${names} have its last part as their name`;
     const repo = names === groups ? "" : names === 1 ? ` and ${WITH_REPO}` : `, and with ${WITH_REPO} for one that is in several repos`;
-    return `only the last part of the query matches, in ${found}; call again with a candidate's qualified_name${repo}`;
+    // Not "only the last part matches": in `wrong.pkg.Svc.get`, `Svc.get` may match too, and was not tried.
+    const shorter = names === 1 ? "" : ", or with fewer parts in front of the name";
+    return `no qualified name ends with the whole query, but ${found}; call again with a candidate's qualified_name${repo}${shorter}`;
   }
   return names === groups ? SEVERAL_NAMES_NOTE : names === 1 ? SEVERAL_REPOS_NOTE : NAMES_AND_REPOS_NOTE;
 }

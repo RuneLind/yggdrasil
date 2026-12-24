@@ -190,22 +190,25 @@ describe.skipIf(!RUN)("a name several symbols share", () => {
       const lastPart = parse(await tool({ qualified_name: "nowhere.hent" }));
       expect(lastPart.total).toBe(3);
       expect(lastPart.note).toBe(
-        "only the last part of the query matches, in 2 qualified names; call again with a candidate's qualified_name, and with repo (the first part of a candidate's `file`) for one that is in several repos",
+        "no qualified name ends with the whole query, but 2 have its last part as their name; call again with a candidate's qualified_name, and with repo (the first part of a candidate's `file`) for one that is in several repos, or with fewer parts in front of the name",
       );
       const inOneRepo = parse(await tool({ qualified_name: "nowhere.hent", repo: b.name }));
       expect(inOneRepo.total).toBe(2);
-      expect(inOneRepo.note).toBe("only the last part of the query matches, in 2 qualified names; call again with a candidate's qualified_name");
+      expect(inOneRepo.note).toBe("no qualified name ends with the whole query, but 2 have its last part as their name; call again with a candidate's qualified_name, or with fewer parts in front of the name");
     } finally {
       await b.reindex({}, ["src/main/kotlin/yggjoin/Annen.kt"]);
     }
   });
 
   test.each(TOOLS)("%s: one name in two repos, found by its last part only", async (_, tool) => {
-    const r = parse(await tool({ qualified_name: "nowhere.hent" }));
-    expect(r.candidates.map((c: Row) => c.qualified_name)).toEqual([HENT, HENT]);
-    expect(r.note).toBe(
-      "only the last part of the query matches, in one qualified name; call again with a candidate's qualified_name and repo (the first part of a candidate's `file`)",
-    );
+    // In the second query the class matches too, so the note must not say that only the last part does.
+    for (const query of ["nowhere.hent", `wrong.${SVC}.hent`]) {
+      const r = parse(await tool({ qualified_name: query }));
+      expect(r.candidates.map((c: Row) => c.qualified_name)).toEqual([HENT, HENT]);
+      expect(r.note).toBe(
+        "no qualified name ends with the whole query, but one has its last part as its name; call again with a candidate's qualified_name and repo (the first part of a candidate's `file`)",
+      );
+    }
   });
 
   test.each(TOOLS)("%s: `nowhere.hent` in one repo gives its one candidate, never an answer", async (_, tool) => {
@@ -213,7 +216,7 @@ describe.skipIf(!RUN)("a name several symbols share", () => {
     expect(r).toEqual({
       candidates: [{ qualified_name: HENT, kind: "function", file: `${a.name}/${FILE}`, lines: "4-4", overloads: 3 }],
       total: 1,
-      note: "only the last part of the query matches, in one qualified name; call again with a candidate's qualified_name",
+      note: "no qualified name ends with the whole query, but one has its last part as its name; call again with a candidate's qualified_name",
     });
   });
 
