@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.4.2 # the version the prod image is built on
+
+jobs:
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      # Covers src/ and scripts/. tests/ is outside tsconfig.json: it has 27 type errors.
+      - run: bun run typecheck
+
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      YGGDRASIL_MODEL_CACHE: ${{ github.workspace }}/.model-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - run: bun install --frozen-lockfile
+      - name: Cache the embedding model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .model-cache
+          key: embedding-model-${{ hashFiles('src/embeddings.ts') }}
+      # Outside the tests, where a download would run into a test's time limit.
+      - name: Load the embedding model
+        run: bun -e 'await (await import("./src/embeddings.ts")).warmupEmbeddings()'
+      - run: bun run db:migrate
+      # The 4 tests behind YGGDRASIL_REAL_INDEX_TESTS are skipped: they need an index of melosys-api.
+      - run: bun test
+        env:
+          YGGDRASIL_INTEGRATION_TESTS: "1"
+          YGGDRASIL_OFFLINE_MODELS: "1"
+      # The package's default cache: filled only by a process that missed the two model settings.
+      - name: Check that no test downloaded the embedding model
+        run: test ! -e node_modules/@xenova/transformers/.cache

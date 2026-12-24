@@ -745,7 +745,7 @@ export interface ReadinessCheck {
 export interface LatchedReadiness {
   /** Start retrying every check; returns at once. */
   start(): void;
-  /** Stop retrying (SIGTERM). */
+  /** Stop retrying (shutdown). */
   stop(): void;
   /** `[]` once every check has passed; otherwise the reasons, "starting" before a check's first attempt ends. */
   reasons(): string[];
@@ -848,11 +848,19 @@ export function readinessResponse(readiness: LatchedReadiness): Response {
     : Response.json({ status: "not ready", reasons }, { status: 503 });
 }
 
+/** SIGTERM is the orderly stop; the other two keep the shell's 128 + signal number. */
+const EXIT_CODES = { SIGTERM: 0, SIGINT: 130, SIGHUP: 129 } as const;
+/** Exit code when a repeated signal cuts the shutdown short. */
+const FORCED_EXIT_CODE = 1;
+/** A second signal sooner than this is a duplicate of the first, not a second Ctrl-C. */
+const REPEATED_SIGNAL_MS = 1_000;
+
 /**
  * Start the HTTP server: MCP on /mcp, liveness on /api/live, readiness on
  * /api/ready (latched: 200 once every check in `readinessChecks` has passed once),
- * traces on /api/trace/<id>. Registers a SIGTERM handler that stops the server
- * (cutting open MCP streams), ends the pool and exits 0.
+ * traces on /api/trace/<id>. SIGTERM, SIGINT and SIGHUP stop the server (cutting
+ * open MCP streams), terminate the sync's git commands, end the pool and exit with
+ * `EXIT_CODES`. A signal repeated after `REPEATED_SIGNAL_MS` exits at once.
  *
  * `repoSync` (default: from `YGGDRASIL_REPOS`, none when unset) starts after the
  * port is bound; readiness then also waits until every listed repo has settled once.
@@ -948,13 +956,22 @@ export function startServer(
     },
   });
 
-  process.once("SIGTERM", async () => {
-    console.log("[yggdrasil] SIGTERM: stopping");
-    readiness.stop();
-    // No new sync run starts; one in flight is cut by the exit, and its advisory
-    // lock dies with its connection.
-    activeSync?.sync.stop();
+  let stoppingSince: number | null = null;
+  const shutdown = async (signal: keyof typeof EXIT_CODES) => {
+    if (stoppingSince !== null) {
+      // A signal to the whole process group reaches a server under `bun run` twice.
+      if (performance.now() - stoppingSince < REPEATED_SIGNAL_MS) return;
+      console.log(`[yggdrasil] ${signal} again: exiting without waiting`);
+      process.exit(FORCED_EXIT_CODE);
+    }
+    stoppingSince = performance.now();
+    console.log(`[yggdrasil] ${signal}: stopping`);
     try {
+      // First, and before any await: git runs in its own process groups, so nothing
+      // else ends it. No new sync run starts; one in flight is cut by the exit, and
+      // its advisory lock dies with its connection.
+      activeSync?.sync.stop();
+      readiness.stop();
       // `true` closes active connections too, so a client's open MCP stream
       // does not hold the stop.
       await httpServer.stop(true);
@@ -962,9 +979,12 @@ export function startServer(
     } catch (e) {
       console.error("[yggdrasil] shutdown error:", e);
     } finally {
-      process.exit(0);
+      process.exit(EXIT_CODES[signal]);
     }
-  });
+  };
+  for (const signal of Object.keys(EXIT_CODES) as (keyof typeof EXIT_CODES)[]) {
+    process.on(signal, () => void shutdown(signal));
+  }
 
   console.log(`[yggdrasil] ${tlsLogLine([...dbTlsNotes])}`);
   console.log(`[yggdrasil] MCP server listening on http://${httpServer.hostname}:${httpServer.port}/mcp`);

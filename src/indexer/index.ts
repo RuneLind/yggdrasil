@@ -178,6 +178,7 @@ export async function indexRepo(
     const language = langMap.get(file.language)!;
     const source = pgSafeSource(await Bun.file(file.absolutePath).text());
     const tree = parseSource(source, language);
+    if (!tree) throw new Error(`Tree-sitter returned no tree for ${file.relativePath}`);
 
     try {
       const extraction = extractSymbols(source, tree, file.language, language, file.relativePath);

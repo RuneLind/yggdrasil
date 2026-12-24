@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { DEFAULT_DATABASE_URL, openPostgres } from "../src/db/postgres-connection.ts";
 import { EXTRACTOR_VERSION } from "../src/indexer/index.ts";
+import { childEnv } from "./helpers/child-env.ts";
 import { git } from "./helpers/git.ts";
 
 /**
@@ -98,11 +99,7 @@ describe.skipIf(!RUN)("server with a repo sync", () => {
     await push("A.java", "package p;\nclass A { void a() { new B().b(); } }\n");
 
     await withDb(ADMIN_URL, (sql) => sql.unsafe(`CREATE DATABASE ${db}`));
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) {
-      if (v !== undefined && k !== "DATABASE_URL" && k !== "DB_URL" && !k.startsWith("YGGDRASIL_")) env[k] = v;
-    }
-    Object.assign(env, { DATABASE_URL: urlFor(db) });
+    const env = childEnv({ DATABASE_URL: urlFor(db) });
     const migrate = Bun.spawnSync([process.execPath, join(ROOT, "scripts/migrate.ts")], { cwd: ROOT, env, stdout: "ignore", stderr: "inherit" });
     if (migrate.exitCode !== 0) throw new Error("migrate failed");
 

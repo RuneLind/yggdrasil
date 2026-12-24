@@ -485,6 +485,20 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 
 `bun run eval:ts-callers [fixture.json] [--repo <name>]` scores TypeScript callers against the TypeScript compiler's language service. The default fixture, `eval/fixtures/melosys-web-callers.json`, was built at melosys-web `ff132e167` with `bun scripts/build-ts-callers-fixture.ts <repo-path>` (`--out`, `--repo`, `--seed`). The builder loads every file yggdrasil indexes into a language service with no `node_modules` (package imports stay unresolved, relative ones resolve) and picks 40 symbols with a fixed seed: 10 hooks, 10 components (3 reached as `<Nav.X>`, 2 wrapped by a default `connect(…)(X)`/`connector(X)`), 10 functions reached as `Api.X.f` or `Utils.x.f`, and 10 other functions or class methods, each with at least one production caller. A symbol's expected callers are its `findReferences` hits in call position or as a JSX opening or self-closing tag in non-test files (`*.test.*`, `*.spec.*`), keyed by (file, owner); for a wrapped component, the default export's hits are added. The owner follows the stored rule (`scripts/ts-oracle.ts`), and hits with no owner are listed apart in the fixture. The eval runs the real `symbol_context` handler for each symbol and prints recall and precision overall and per group, then every miss and false positive.
 
+## Tests
+
+```bash
+bun run typecheck                          # src/ and scripts/
+bun test                                   # tests that need no database schema
+YGGDRASIL_INTEGRATION_TESTS=1 bun test     # also the integration tests
+```
+
+The integration tests write to the database in `DATABASE_URL` and create and drop databases on its server, so point it at a throwaway Postgres with pgvector that `bun run db:migrate` has run on. Tests also need `rg` and `git` on the path.
+
+`YGGDRASIL_REAL_INDEX_TESTS=1` turns on 4 more tests, in `tests/archetype.integration.test.ts` and `tests/hybrid-search.integration.test.ts`. They only read, and need a database that holds an index of melosys-api with embeddings.
+
+CI (`.github/workflows/ci.yml`) runs the type check and the integration tests on every pull request and every push to main, without the 4 real-index tests.
+
 ## Configuration
 
 ### repos.json
@@ -523,7 +537,7 @@ The default embedding model supports Norwegian and other non-English identifiers
 
 ### HTTP endpoints
 
-Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness, latched: 503 `starting` or `database unreachable` until one `SELECT 1` on the server's pool has answered after boot and, with a [repo sync](#repo-sync), `listed repos not yet indexed` until every listed repo has settled once; then 200 for the life of the process with no further database query; a later database outage shows as tool errors, not an unready pod), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM the server closes open connections, ends the database pool and exits 0.
+Besides `/mcp`: `GET /api/live` (liveness, touches nothing), `GET /api/ready` (readiness, latched: 503 `starting` or `database unreachable` until one `SELECT 1` on the server's pool has answered after boot and, with a [repo sync](#repo-sync), `listed repos not yet indexed` until every listed repo has settled once; then 200 for the life of the process with no further database query; a later database outage shows as tool errors, not an unready pod), `GET /health`, and `GET /api/trace/<id>`. A request to `/mcp` carrying an `mcp-session-id` the server does not know (expired, or from before a restart) gets 404, as the MCP spec says, so the client opens a new session. On SIGTERM, SIGINT (Ctrl-C) and SIGHUP (terminal closed, also under `nohup`) the server closes open connections, terminates running [repo sync](#repo-sync) git commands, ends the database pool (at most 5 s) and exits with 0, 130 and 129. The same or another of these signals more than 1 s later ends a shutdown that hangs at once, with exit code 1; a sooner one is ignored as a duplicate.
 
 ### Repo sync
 
@@ -535,7 +549,7 @@ With `YGGDRASIL_REPOS` set, the server process clones each listed repo and keeps
 - **Locking:** one run per repo at a time in the process; each index also holds `pg_try_advisory_lock(hashtext('yggdrasil:' || name))` on one reserved connection, and a repo whose lock another session holds is skipped. A server whose `EXTRACTOR_VERSION` is lower than the one stored for a repo refuses to index it.
 - **Readiness:** `/api/ready` also waits until every listed repo has settled once (indexed at its checkout's HEAD, or failed with a logged reason), then latches. A failed repo does not hold the pod unready; `/health` and `list_repos` show its state and reason.
 - **Links:** `search` and `symbol_context` results (the symbol, its callers, callees and the other buckets) carry `commit` and `github_url` (`https://github.com/<owner>/<repo>/blob/<commit>/<path>#L<start>-L<end>`) for repos whose `origin` was a github.com https URL when they were indexed; other repos get neither. `commit` is the commit the symbol's file was extracted from (`ci_files.link_commit`: HEAD, for a file whose working-tree content is HEAD's), so a link never pairs lines with another commit: while a file is re-extracted, and while it differs from HEAD (an uncommitted edit, staged or not, or a file git does not track), its symbols carry no link. Untracked files elsewhere in the tree do not matter. The owner and repo are stored at index time, so links survive a missing source tree. A listed repo whose first clone failed is reported by `read_source` and `search_pattern` as a missing tree with the sync's reason.
-- **SIGTERM** clears the sync timer and terminates running git commands (SIGTERM, so git removes its lock files; SIGKILL after 5 s); an index run in flight is cut by the exit.
+- **Shutdown** (SIGTERM, SIGINT, SIGHUP) clears the sync timer and sends SIGTERM to the process group of each running git command, so git removes its lock files; an index run in flight is cut by the exit. A git command that runs out of time gets the same SIGTERM, and SIGKILL 5 s later if git or a child of it still holds the output pipes; the server does not stay up to send that SIGKILL on shutdown.
 
 An `EXTRACTOR_VERSION` bump re-extracts each repo from empty at boot, and the pod stays unready until that finishes.
 
