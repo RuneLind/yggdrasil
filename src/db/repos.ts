@@ -14,6 +14,15 @@ export interface CiRepo {
   created_at: Date;
 }
 
+/**
+ * CiRepo's columns. A query that runs in a transaction names its columns: after a migration
+ * adds one, PostgreSQL refuses a prepared `*`, and the retry fails there.
+ */
+const REPO_COLUMNS = Object.keys({
+  id: true, name: true, path: true, last_commit: true, indexed_at: true, created_at: true,
+  extractor_version: true, github_repo: true, github_prefix: true,
+} satisfies Record<keyof CiRepo, true>);
+
 export interface CiRepoWithStats extends CiRepo {
   total_symbols: number;
   embedded_symbols: number;
@@ -27,14 +36,14 @@ export async function upsertRepo(
     INSERT INTO ci_repos (name, path)
     VALUES (${name}, ${path})
     ON CONFLICT (name) DO UPDATE SET path = ${path}
-    RETURNING *
+    RETURNING ${sql(REPO_COLUMNS)}
   `;
   return row;
 }
 
 export async function getRepo(name: string): Promise<CiRepo | undefined> {
   const [row] = await sql<CiRepo[]>`
-    SELECT * FROM ci_repos WHERE name = ${name}
+    SELECT ${sql(REPO_COLUMNS)} FROM ci_repos WHERE name = ${name}
   `;
   return row;
 }

@@ -23,21 +23,21 @@ import type { RepoConfig } from "../config.ts";
  */
 export const EXTRACTOR_VERSION = 12;
 
-/**
- * Whether a repo's stored extractor version forces a full re-extract. NULL (never gated)
- * is stale; `undefined` means the column is missing, and the stale path would delete
- * every file before failing on the missing ci_call_sites table, so it throws instead.
- */
+/** Whether a repo's stored extractor version forces a full re-extract. NULL (never gated) is stale. */
 export function isExtractorVersionStale(
-  stored: number | null | undefined,
+  stored: number | null,
   current: number = EXTRACTOR_VERSION,
 ): boolean {
-  if (stored === undefined) {
-    throw new Error(
-      "ci_repos.extractor_version is missing: the database schema is out of date. Run `bun run db:migrate` and index again.",
-    );
-  }
   return stored !== current;
+}
+
+/** PostgreSQL's "undefined column" means a migration is missing; any other error is itself. */
+function explainMissingColumn(e: unknown): unknown {
+  if ((e as { code?: string } | null)?.code !== "42703") return e;
+  return new Error(
+    `The database schema is out of date: ${(e as Error).message}. Run \`bun run db:migrate\` and index again.`,
+    { cause: e },
+  );
 }
 
 /** The database was indexed by a newer extractor than this binary's; indexing would downgrade it. */
@@ -142,7 +142,9 @@ export async function indexRepo(config: RepoConfig, options: IndexOptions = {}):
 
   const written = await inTransaction(async () =>
     (await lockRepo(config.name, options.ifLocked ?? "wait")) ? writeIndex(config, options, requestedLangs, langMap) : null,
-  );
+  ).catch((e) => {
+    throw explainMissingColumn(e);
+  });
   if (!written) {
     console.log(`[yggdrasil] Another session is indexing ${config.name}: skipped`);
     return null;

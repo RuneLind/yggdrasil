@@ -102,6 +102,7 @@ See `src/tracing/trace.ts` for the `TraceV1` union and per-tool tracer classes, 
 
 - Use `bun` not `node` — Bun loads .env automatically
 - Use `postgres` npm package for DB (not Bun.sql), and only through `openPostgres` in `src/db/postgres-connection.ts` (it turns NAIS's `ssl*` URL parameters into a TLS config; a test pins that no other file in `src/`, `scripts/` or `tests/` calls `postgres(` or imports a value from `postgres` by a static import, `require("postgres")` or a string-literal `import("postgres")`; it does not catch subpath imports, template-literal dynamic imports or `createRequire`)
+- A query that runs inside `inTransaction`/`inSnapshot` names its result columns, never `*` or `RETURNING *` (`REPO_COLUMNS` in `src/db/repos.ts`, `SYMBOL_COLUMNS` in `src/db/symbols.ts`): a migration that adds a column under a running server makes PostgreSQL refuse the prepared statement, and postgres.js's retry fails inside a transaction
 - Use `web-tree-sitter` (WASM), not native `tree-sitter`
 - Database tables prefixed with `ci_` (code intelligence)
 - Embeddings: configurable model via EMBEDDING_MODEL env var (default 384-dim)
