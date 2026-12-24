@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -231,6 +231,65 @@ describe("repo sync: stop and swap", () => {
       server.stop(true);
     }
   }, 10_000);
+
+  /** An ls-remote whose transport is a shell script; `id` is on the command line of git and of the script. */
+  async function holdArgs(id: string, trap: string): Promise<string[]> {
+    const script = join(root, `${id}.sh`);
+    await writeFile(script, `${trap}\n: > ${script}.ready\nwhile :; do sleep 0.2; done\n`);
+    return ["-c", "protocol.ext.allow=always", "ls-remote", `ext::sh ${script}`];
+  }
+  const pidsOf = (id: string) => Bun.spawnSync(["pgrep", "-f", id]).stdout.toString().split("\n").filter(Boolean).map(Number);
+  /** Resolves once git and its script run; returns git's pid, which leads the group. */
+  async function gitLeader(id: string): Promise<number> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const pids = pidsOf(id);
+      const pgids = pids.map((p) => Number(Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(p)]).stdout.toString()));
+      const leader = pids.find((p, i) => p === pgids[i]);
+      if (leader !== undefined && existsSync(join(root, `${id}.sh.ready`))) return leader;
+      await Bun.sleep(20);
+    }
+    throw new Error("git and its script never started");
+  }
+
+  test.each(["still running", "already gone"])(
+    "a child that ignores SIGTERM is killed and the command settles, with git %s at the abort",
+    async (gitState) => {
+      const obedient = `ygg-obedient-${crypto.randomUUID()}`;
+      const stubborn = `ygg-stubborn-${crypto.randomUUID()}`;
+      const kill = spyOn(process, "kill");
+      try {
+        // Ends on SIGTERM. Its SIGKILL would be due before the stubborn one's.
+        const abort1 = new AbortController();
+        const run1 = runGit(await holdArgs(obedient, ""), root, abort1.signal).catch(() => "settled");
+        const leader1 = await gitLeader(obedient);
+        abort1.abort();
+        expect(await run1).toBe("settled");
+
+        const abort2 = new AbortController();
+        const run2 = runGit(await holdArgs(stubborn, "trap '' TERM"), root, abort2.signal).catch(() => "settled");
+        const leader2 = await gitLeader(stubborn);
+        if (gitState === "already gone") {
+          process.kill(leader2, "SIGKILL");
+          const deadline = Date.now() + 5_000;
+          while (pidsOf(stubborn).includes(leader2) && Date.now() < deadline) await Bun.sleep(20);
+        }
+        expect(pidsOf(stubborn).length).toBeGreaterThan(0);
+        abort2.abort();
+        expect(await Promise.race([run2, Bun.sleep(9_000).then(() => "still pending")])).toBe("settled");
+        expect(pidsOf(stubborn)).toEqual([]);
+
+        const sent = (pid: number) => kill.mock.calls.filter(([p]) => p === -pid).map(([, s]) => s);
+        expect(sent(leader2)).toEqual(["SIGTERM", "SIGKILL"]);
+        // Nothing after the command settled: by then the group's id may be another's.
+        expect(sent(leader1)).toEqual(["SIGTERM"]);
+      } finally {
+        kill.mockRestore();
+        for (const pid of [...pidsOf(obedient), ...pidsOf(stubborn)]) process.kill(pid, "SIGKILL");
+      }
+    },
+    30_000,
+  );
 
   test("no git command starts after stop(), even between two commands", async () => {
     const first = fakeSync([{ name: "fx", url: remote }]);

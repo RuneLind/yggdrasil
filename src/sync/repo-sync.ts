@@ -185,7 +185,12 @@ export async function checkoutDefaultBranch(
   return { commit: await run(["rev-parse", "HEAD"], dir), branch, cloned: true };
 }
 
-const running = new Set<Subprocess>();
+interface RunningGit {
+  proc: Subprocess;
+  /** Pending SIGKILL, set by terminate(). */
+  killTimer?: ReturnType<typeof setTimeout>;
+}
+const running = new Set<RunningGit>();
 
 /** Run git with no credential helper and no prompt; throws GitError with git's last stderr line. */
 export async function runGit(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
@@ -199,8 +204,9 @@ export async function runGit(args: string[], cwd: string, signal?: AbortSignal):
     stderr: "pipe",
     detached: true, // leads its own process group, which terminate() signals
   });
-  running.add(proc);
-  const onAbort = () => terminate(proc);
+  const entry: RunningGit = { proc };
+  running.add(entry);
+  const onAbort = () => terminate(entry);
   signal?.addEventListener("abort", onAbort, { once: true });
   if (signal?.aborted) onAbort();
   try {
@@ -215,20 +221,23 @@ export async function runGit(args: string[], cwd: string, signal?: AbortSignal):
     }
     return out.trim();
   } finally {
+    // Settled: no signal may follow, because the group's id can be reused from here on.
     signal?.removeEventListener("abort", onAbort);
-    running.delete(proc);
+    clearTimeout(entry.killTimer);
+    running.delete(entry);
   }
 }
 
 /**
  * Signals git's process group: git on Linux dies of a SIGTERM without passing it on to
  * its transport helper (`git-remote-http`), which would live on and hold git's pipes.
- * SIGTERM lets git remove its lock files; SIGKILL follows if git is still alive after 5 s.
+ * SIGTERM lets git remove its lock files. SIGKILL follows after 5 s unless runGit has
+ * settled by then: git's own exit is not enough, since a child it left can still hold
+ * the pipes. A server that exits first sends no SIGKILL.
  */
-function terminate(proc: Subprocess) {
-  signalGroup(proc, "SIGTERM");
-  const timer = setTimeout(() => signalGroup(proc, "SIGKILL"), 5_000);
-  proc.exited.finally(() => clearTimeout(timer));
+function terminate(git: RunningGit) {
+  signalGroup(git.proc, "SIGTERM");
+  git.killTimer ??= setTimeout(() => signalGroup(git.proc, "SIGKILL"), 5_000);
 }
 
 function signalGroup(proc: Subprocess, signal: "SIGTERM" | "SIGKILL") {
@@ -403,7 +412,7 @@ export function createRepoSync(opts: RepoSyncOptions): RepoSync {
       stopped = true;
       stopping.abort();
       clearTimeout(timer);
-      for (const proc of running) terminate(proc);
+      for (const entry of running) terminate(entry);
     },
     runOnce,
     status() {
