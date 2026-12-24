@@ -186,27 +186,33 @@ describe.skipIf(!RUN)("a name several symbols share", () => {
       expect(mixed.note).toBe(
         "several symbols match; call again with one qualified_name, and with repo (the first part of a candidate's `file`) for one that is in several repos",
       );
-      // The same names, found by their last part only: the note says so, and never sends the query back.
-      const lastPart = parse(await tool({ qualified_name: "nowhere.hent" }));
-      expect(lastPart.total).toBe(3);
-      expect(lastPart.note).toBe(
-        "no qualified name ends with the whole query, but 2 have its last part as their name; call again with a candidate's qualified_name, and with repo (the first part of a candidate's `file`) for one that is in several repos, or with fewer parts in front of the name",
-      );
-      const inOneRepo = parse(await tool({ qualified_name: "nowhere.hent", repo: b.name }));
-      expect(inOneRepo.total).toBe(2);
-      expect(inOneRepo.note).toBe("no qualified name ends with the whole query, but 2 have its last part as their name; call again with a candidate's qualified_name, or with fewer parts in front of the name");
+      // The same names, found by their last part. With two parts in front a shorter query can do better.
+      const andRepo = ", and with repo (the first part of a candidate's `file`) for one that is in several repos";
+      const fewer = ", or with fewer parts in front of the name";
+      const cases: Array<[string, string | undefined, number, string]> = [
+        ["nowhere.hent", undefined, 3, `found by the last part of the query alone: 2 qualified names; call again with a candidate's qualified_name${andRepo}`],
+        [`wrong.${SVC}.hent`, undefined, 3, `found by the last part of the query alone: 2 qualified names; call again with a candidate's qualified_name${andRepo}${fewer}`],
+        [`wrong/${SVC}.hent`, undefined, 3, `found by the last part of the query alone: 2 qualified names; call again with a candidate's qualified_name${andRepo}${fewer}`],
+        ["nowhere.hent", b.name, 2, "found by the last part of the query alone, in the given repo: 2 qualified names; call again with a candidate's qualified_name"],
+        [`wrong.${SVC}.hent`, b.name, 2, `found by the last part of the query alone, in the given repo: 2 qualified names; call again with a candidate's qualified_name${fewer}`],
+      ];
+      for (const [query, repo, total, note] of cases) {
+        const r = parse(await tool({ qualified_name: query, repo }));
+        expect([query, repo, r.total, r.note]).toEqual([query, repo, total, note]);
+      }
     } finally {
       await b.reindex({}, ["src/main/kotlin/yggjoin/Annen.kt"]);
     }
   });
 
   test.each(TOOLS)("%s: one name in two repos, found by its last part only", async (_, tool) => {
-    // In the second query the class matches too, so the note must not say that only the last part does.
-    for (const query of ["nowhere.hent", `wrong.${SVC}.hent`]) {
+    // The class matches too in the second query, and the third is the end of the qualified name:
+    // the note says how the name was found, not what fails to match.
+    for (const query of ["nowhere.hent", `wrong.${SVC}.hent`, `${SVC.slice(3)}.hent`]) {
       const r = parse(await tool({ qualified_name: query }));
       expect(r.candidates.map((c: Row) => c.qualified_name)).toEqual([HENT, HENT]);
       expect(r.note).toBe(
-        "no qualified name ends with the whole query, but one has its last part as its name; call again with a candidate's qualified_name and repo (the first part of a candidate's `file`)",
+        "found by the last part of the query alone: one qualified name; call again with a candidate's qualified_name and repo (the first part of a candidate's `file`)",
       );
     }
   });
@@ -216,7 +222,7 @@ describe.skipIf(!RUN)("a name several symbols share", () => {
     expect(r).toEqual({
       candidates: [{ qualified_name: HENT, kind: "function", file: `${a.name}/${FILE}`, lines: "4-4", overloads: 3 }],
       total: 1,
-      note: "no qualified name ends with the whole query, but one has its last part as its name; call again with a candidate's qualified_name",
+      note: "found by the last part of the query alone, in the given repo: one qualified name; call again with a candidate's qualified_name",
     });
   });
 

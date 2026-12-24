@@ -52,14 +52,22 @@ const SEVERAL_NAMES_NOTE = "several symbols match; call again with one qualified
 const SEVERAL_REPOS_NOTE = `the same qualified_name is in several repos; call again with that qualified_name and ${WITH_REPO}`;
 const NAMES_AND_REPOS_NOTE = `several symbols match; call again with one qualified_name, and with ${WITH_REPO} for one that is in several repos`;
 
+/** A dotted query found by its last part alone; `inRepo`: the lookup was limited to one repo. */
+interface LastPart {
+  query: string;
+  inRepo: boolean;
+}
+
 /** `names`: the number of qualified names; `groups`: of candidates, more than `names` when a name is in several repos. */
-function noteFor(names: number, groups: number, lastPartOnly: boolean): string {
-  if (lastPartOnly) {
-    const found = names === 1 ? "one has its last part as its name" : `${names} have its last part as their name`;
+function noteFor(names: number, groups: number, lastPart: LastPart | null): string {
+  if (lastPart) {
+    // Says how the names were found, not what fails to match: the parts between were not tried.
+    const found = `found by the last part of the query alone${lastPart.inRepo ? ", in the given repo" : ""}`;
+    const count = names === 1 ? "one qualified name" : `${names} qualified names`;
     const repo = names === groups ? "" : names === 1 ? ` and ${WITH_REPO}` : `, and with ${WITH_REPO} for one that is in several repos`;
-    // Not "only the last part matches": in `wrong.pkg.Svc.get`, `Svc.get` may match too, and was not tried.
-    const shorter = names === 1 ? "" : ", or with fewer parts in front of the name";
-    return `no qualified name ends with the whole query, but ${found}; call again with a candidate's qualified_name${repo}${shorter}`;
+    const severalInFront = /[./]/.test(lastPart.query.slice(0, lastPart.query.lastIndexOf(".")));
+    const shorter = names > 1 && severalInFront ? ", or with fewer parts in front of the name" : "";
+    return `${found}: ${count}; call again with a candidate's qualified_name${repo}${shorter}`;
   }
   return names === groups ? SEVERAL_NAMES_NOTE : names === 1 ? SEVERAL_REPOS_NOTE : NAMES_AND_REPOS_NOTE;
 }
@@ -82,7 +90,7 @@ function groupByName(matches: Target[]): Target[][] {
   return [...groups.values()];
 }
 
-async function candidatesOf(groups: Target[][], lastPartOnly: boolean): Promise<SymbolCandidates> {
+async function candidatesOf(groups: Target[][], lastPart: LastPart | null): Promise<SymbolCandidates> {
   const shown = groups.slice(0, MAX_CANDIDATES);
   const linked = await attachLinks(shown.map((g) => g[0]));
   const names = new Set(groups.map((g) => g[0].qualified_name)).size;
@@ -96,7 +104,7 @@ async function candidatesOf(groups: Target[][], lastPartOnly: boolean): Promise<
       overloads: shown[i].length,
     })),
     total: groups.length,
-    note: noteFor(names, groups.length, lastPartOnly),
+    note: noteFor(names, groups.length, lastPart),
   };
 }
 
@@ -119,8 +127,8 @@ export async function lookupSymbols(
   const short = exact.length > 0 ? null : await findSymbolsByShortName(query, repo);
   const groups = groupByName(withoutOwnConstructors(short?.symbols ?? exact));
   if (groups.length === 0) return null;
-  const lastPartOnly = short?.matchedBy === "name" && query.includes(".");
-  if (groups.length > 1 || lastPartOnly) return candidatesOf(groups, lastPartOnly);
+  const lastPart = short?.matchedBy === "name" && query.includes(".") ? { query, inRepo: Boolean(repo) } : null;
+  if (groups.length > 1 || lastPart) return candidatesOf(groups, lastPart);
 
   const [group] = groups;
   if (line === undefined) return { matches: group };

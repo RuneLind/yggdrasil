@@ -75,7 +75,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback", () => {
     expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`src/hooks/${FN}.${FN}`]);
     expect(r.total).toBe(1);
     expect(r.note).toBe(
-      "no qualified name ends with the whole query, but one has its last part as its name; call again with a candidate's qualified_name",
+      "found by the last part of the query alone, in the given repo: one qualified name; call again with a candidate's qualified_name",
     );
   });
 
@@ -129,7 +129,7 @@ describe.skipIf(!RUN)("symbol_context short-name fallback: a class and its const
       expect(r.total).toBe(1);
       expect(r.candidates!.map((c) => c.qualified_name)).toEqual([`p.q.${cls}`]);
       expect(r.note).toBe(
-        "no qualified name ends with the whole query, but one has its last part as its name; call again with a candidate's qualified_name",
+        "found by the last part of the query alone, in the given repo: one qualified name; call again with a candidate's qualified_name",
       );
     }
   });
