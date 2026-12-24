@@ -6,8 +6,10 @@
  * Copies the repo (its HEAD) to a temp directory, indexes the copy as `stability-<random>`,
  * and polls `impact` on the symbol through two runs in a child process: one where a comment
  * is added at the end of the symbol's own file, and a full one. Every answer must equal the
- * one before the run or the one after it. When those two differ, the difference is printed;
- * it is not a failure.
+ * one before the run or the one after it: the same entries and, for a name that several
+ * overloads share, the same overloads with the same counts, the same total and the same
+ * overloads on each entry. When before and after differ, the difference is printed; it is
+ * not a failure.
  *
  * Exit codes: 0 when every answer was the old or the new one. 1 when one was neither (each
  * is printed), when a run indexed other files than it should or ended before any answer
@@ -26,15 +28,16 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openPostgres } from "../src/db/postgres-connection.ts";
-import type { ImpactResult } from "../src/search/impact.ts";
 import { refusalFor } from "./stability-guard.ts";
-import { difference, pollThrough } from "./stability-poll.ts";
+import { canonical, difference, pollThrough, sizeOf } from "./stability-poll.ts";
 
 const PREFIX = "stability-";
 const MAX_DIFFERENCE_LINES = 20;
 /** Bounds the deletes of the clean-up, and closing the pool: `closeDb` never returns after a connection is cut in a transaction. */
 const CLEAN_UP_MS = 5_000;
 const CLOSE_MS = 2_000;
+/** Bounds the wait for a killed run's connection to end; inside the statement timeout below. */
+const TERMINATE_MS = 3_000;
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 
 const name = `${PREFIX}${crypto.randomUUID().slice(0, 8)}`;
@@ -111,22 +114,12 @@ async function index(expected: "one" | "all", ...flags: string[]): Promise<void>
   }
 }
 
-/**
- * An answer as the comparison sees it: its entries, each as often as it occurs. Without
- * database ids, since every re-extract makes new ones.
- */
-function canonical(answer: ImpactResult): string {
-  const entries = answer.affected.map((a) =>
-    JSON.stringify([a.repo_name, a.file_path, a.qualified_name, a.kind, a.depth, a.edge_kind, a.resolution, a.via]),
-  );
-  return `${entries.length} affected\n${entries.sort().join("\n")}`;
-}
-
 const NOT_FOUND = "no symbol found";
 const ask = async () => {
   const answer = await analyzeImpact(symbol, { repo: name });
   stopIfCleaning(); // the repo may have been deleted under this answer
-  return answer ? canonical(answer) : NOT_FOUND;
+  if (!answer) return NOT_FOUND;
+  return "candidates" in answer ? `${answer.total} candidates\n${JSON.stringify(answer.candidates)}` : canonical(answer);
 };
 
 /** Poll the symbol through `indexRun`; returns how many answers were neither the old nor the new one. */
@@ -154,10 +147,20 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** On a connection of its own: the pool may be unusable. A child that still ran would write the repo again. */
+/**
+ * On a connection of its own: the pool may be unusable. A child that still ran would write the repo
+ * again, and one ended in the middle of its commit still commits: the delete waits until it is gone,
+ * and throws when it is not in time. `pg_terminate_backend` is false also for one that had already ended.
+ */
 async function deleteRepo(): Promise<void> {
-  const { sql: own } = openPostgres(databaseUrl, { max: 1, connection: { statement_timeout: CLEAN_UP_MS - 1_000 } });
-  await own`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = ${name} AND datname = current_database()`;
+  const { sql: own } = openPostgres(databaseUrl, {
+    max: 1,
+    connection: { statement_timeout: CLEAN_UP_MS - 1_000 },
+    onnotice: () => {}, // the server warns about a backend that is not gone in time
+  });
+  await own`SELECT pg_terminate_backend(pid, ${TERMINATE_MS}) FROM pg_stat_activity WHERE application_name = ${name} AND datname = current_database()`;
+  const remaining = await own`SELECT FROM pg_stat_activity WHERE application_name = ${name} AND datname = current_database()`;
+  if (remaining.length > 0) throw new Error("the index run's connection has not ended, so it may still commit");
   await own`DELETE FROM ci_repos WHERE name = ${name}`;
   await own.end({ timeout: 1 });
 }
@@ -201,7 +204,10 @@ try {
   await index("all");
   const found = await analyzeImpact(symbol, { repo: name });
   if (!found) throw new Error(`No symbol found matching: ${symbol}`);
-  console.log(`${symbol} in ${found.symbol.file_path}: ${found.affected.length} affected`);
+  if ("candidates" in found) {
+    throw new Error(`${symbol} names several symbols: ${found.candidates.map((c) => c.qualified_name).join(", ")}${found.total > found.candidates.length ? ", …" : ""}`);
+  }
+  console.log(`${symbol} in ${found.symbol.file_path}: ${sizeOf(found)}`);
   let wrong = await check("one-file run", async () => {
     appendFileSync(join(copy, found.symbol.file_path), "\n// check-index-stability\n");
     await index("one");

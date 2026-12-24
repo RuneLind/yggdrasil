@@ -131,7 +131,8 @@ await Bun.sleep(20);
 // postgres.js answers the first query on a reopened connection with the server's old FATAL error.
 if (when.endsWith("by the server")) await outcome(Promise.allSettled(Array.from({ length: sql.options.max }, () => sql`SELECT 1`)));
 // Not asked where the loss came between a query and its write: postgres.js 3.4.9 keeps the unsent
-// bytes, and that connection never sends again. So does one that a plain pool query was queued on.
+// bytes, and that connection sends nothing more until they have grown to 1024. So does one that a
+// plain pool query was queued on.
 const askEveryConnection = () => outcome(
   Promise.all(
     Array.from({ length: 2 * sql.options.max }, (_, i) =>

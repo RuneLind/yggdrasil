@@ -113,8 +113,9 @@ export const sql: postgres.Sql = new Proxy(pool, {
 
 /**
  * `pool.begin`, with `open` entered in `transactionOn` when BEGIN goes out. postgres.js
- * names a connection only to a query's `onexecute` hook. `begin` sets that hook on the
- * BEGIN it makes with `pool.unsafe` before its first await.
+ * names a query's connection to its `onexecute` hook, and to the `debug` option, which
+ * cannot tell whose BEGIN it is. `begin` sets that hook on the BEGIN it makes with
+ * `pool.unsafe` before its first await.
  */
 function begin<T>(open: OpenTransaction, mode: string, fn: (tx: postgres.TransactionSql) => Promise<T>) {
   type Hook = { onexecute: (connection: { id: number }) => unknown };
@@ -179,6 +180,7 @@ async function transaction<T>(mode: string, fn: () => Promise<T>): Promise<T> {
     return (await Promise.race([done, lost.promise])) as T;
   } finally {
     open.ended = true;
+    open.lose = () => {}; // a later close of the connection, an idle one for example, is not this transaction's loss
   }
 }
 

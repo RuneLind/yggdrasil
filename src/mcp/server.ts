@@ -6,13 +6,14 @@ import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import { hybridSearch } from "../search/hybrid-search.ts";
 import { analyzeImpact } from "../search/impact.ts";
-import { ARCHETYPES } from "../search/archetype.ts";
+import { ARCHETYPES, type Archetype } from "../search/archetype.ts";
 import { detectChanges, DetectChangesError } from "../search/detect-changes.ts";
 import { analyzeTicket } from "../search/analyze-ticket.ts";
-import { findSymbolByQualifiedName, findSymbolsByShortName, getSymbolsByFile, type CiSymbol } from "../db/symbols.ts";
-import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
-import { edgeBuckets } from "../search/symbol-context.ts";
-import { CONTAINER_KINDS } from "../indexer/symbol-extractor.ts";
+import { attachLinks } from "../search/links.ts";
+import { lookupSymbols, NoSymbolAtLineError, overloadOf, type Target } from "../search/lookup.ts";
+import { callerCount, edgeBuckets } from "../search/symbol-context.ts";
+import { getSymbolsByFile } from "../db/symbols.ts";
+import { getIncomingEdges, getOutgoingEdges, type EdgeNeighbor } from "../db/edges.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
 import { dbTlsNotes, inSnapshot, sql } from "../db/connection.ts";
 import { tlsLogLine } from "../db/postgres-connection.ts";
@@ -142,71 +143,28 @@ export function globToLike(glob: string): string {
  * The detect_changes tool body. A bad ref or failed git command comes back as an MCP
  * error, with the server's absolute repo path replaced by the repo name.
  */
-export async function detectChangesTool(
+export function detectChangesTool(
   args: { repo: string; ref?: string; side?: "base" | "head" },
   tracer?: DetectChangesTracer,
 ) {
-  try {
-    const result = await detectChanges(args.repo, { ref: args.ref, side: args.side, tracer });
-    if (!result) return textResponse(`Repository not found: ${args.repo}` + maybeAppendTracePointer(tracer));
-    return jsonResponseWithTrace(result, tracer);
-  } catch (err) {
-    if (!(err instanceof DetectChangesError)) throw err;
-    const message = err.repoPath ? err.message.replaceAll(err.repoPath, args.repo) : err.message;
-    return { ...textResponse(message + maybeAppendTracePointer(tracer)), isError: true };
-  }
+  tracer?.setQuery(args.repo, args.ref, args.side);
+  return inSnapshot(async () => {
+    const repo = await getRepo(args.repo);
+    if (!repo) return failure(repoNotFound(args.repo), tracer);
+    if (!existsSync(repo.path)) return failure(treeMissing(args.repo), tracer);
+    try {
+      return jsonResponseWithTrace(await detectChanges(args.repo, { ref: args.ref, side: args.side, tracer }), tracer);
+    } catch (err) {
+      if (!(err instanceof DetectChangesError)) throw err;
+      return failure(err.repoPath ? err.message.replaceAll(err.repoPath, args.repo) : err.message, tracer);
+    }
+  });
 }
 
 const TOOL_COUNT = 10;
 
 /** The repo sync startServer runs, if any; read by list_repos, /health and the tree-missing answers. */
 let activeSync: { sync: RepoSync; configErrors: string[] } | null = null;
-
-/** A symbol-like result row that can carry a github.com link. */
-export interface Linkable {
-  repo_name: string;
-  file_path: string;
-  start_line?: number;
-  end_line?: number;
-  /** The symbol's id: `id` on a symbol row, `symbol_id` on an edge neighbour. */
-  id?: string;
-  symbol_id?: string;
-}
-
-/**
- * Add `commit` and `github_url` to each item whose file has a link commit
- * (ci_files.link_commit, the commit its symbols were extracted from) in a repo
- * indexed from a github.com https remote. One query reads the symbol, its file's
- * commit and the repo's github.com name together: a symbol an index run has replaced
- * since `items` was read (`search` reads outside a snapshot) is gone, so a link never
- * pairs lines with another commit's content. Other items come back unchanged.
- */
-export async function attachLinks<T extends Linkable>(items: T[]): Promise<(T & { commit?: string; github_url?: string })[]> {
-  const ids = [...new Set(items.map((i) => i.symbol_id ?? i.id).filter((id): id is string => !!id))];
-  if (ids.length === 0) return items;
-  const rows = await sql<
-    { id: string; start_line: number; end_line: number; link_commit: string | null; github_repo: string | null; github_prefix: string | null }[]
-  >`
-    SELECT s.id, s.start_line, s.end_line, f.link_commit, r.github_repo, r.github_prefix
-    FROM ci_symbols s
-    JOIN ci_files f ON f.id = s.file_id
-    JOIN ci_repos r ON r.id = f.repo_id
-    WHERE s.id IN ${sql(ids)}
-  `;
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  return items.map((item) => {
-    const row = byId.get(item.symbol_id ?? item.id ?? "");
-    if (!row?.link_commit || !row.github_repo || row.github_prefix === null) return item;
-    if (item.start_line !== row.start_line || item.end_line !== row.end_line) return item;
-    const [owner, repo] = row.github_repo.split("/");
-    const base = { owner, repo, prefix: row.github_prefix };
-    return {
-      ...item,
-      commit: row.link_commit,
-      github_url: githubBlobUrl(base, row.link_commit, item.file_path, row.start_line, row.end_line),
-    };
-  });
-}
 
 /** The sync's own status entry for `repoName`, never an Object prototype key. */
 function syncStatusOf(repoName: string) {
@@ -236,78 +194,90 @@ function repoNotFound(repoName: string): string {
   return `Repository not found: ${repoName}`;
 }
 
-function jsonResponse(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+/** The answer when `repo` is given and names no indexed repo, else null. */
+async function unknownRepo(repo: string | undefined, tracer?: { toJSON(): unknown }) {
+  return repo && !(await getRepo(repo)) ? failure(repoNotFound(repo), tracer) : null;
 }
 
-function textResponse(text: string) {
-  return { content: [{ type: "text" as const, text }] };
+type ToolResponse = { content: { type: "text"; text: string }[]; isError?: true };
+
+function jsonResponse(data: unknown): ToolResponse {
+  return textResponse(JSON.stringify(data, null, 2));
 }
 
-const SHORT_NAME_NOTE = "several symbols match; call symbol_context again with one qualified_name";
-const ONE_NAME_MATCH_NOTE =
-  "one symbol matches by name only, not by the qualified-name suffix; call symbol_context again with its qualified_name";
-
-/**
- * The matches with each constructor whose class is also a match left out: a Java class
- * `p.Svc` and its constructors `p.Svc.Svc` all end with `Svc`. Null when the list is cut
- * at the limit.
- */
-function withoutOwnConstructors<T extends CiSymbol>(matches: T[], total: number): T[] | null {
-  if (matches.length < total) return null;
-  const containers = new Set(matches.filter((m) => CONTAINER_KINDS.has(m.kind)).map((m) => m.id));
-  return matches.filter((m) => !(m.kind === "constructor" && m.parent_id !== null && containers.has(m.parent_id)));
+function textResponse(text: string): ToolResponse {
+  return { content: [{ type: "text", text }] };
 }
 
-/**
- * symbol_context: the symbol with exactly `qualified_name` (the first of several), else
- * the short-name fallback (findSymbolsByShortName): one suffix match, or one name match
- * for a query without a `.`, answers with its context; otherwise candidates and no context,
- * so a short name never silently picks one. A class and its own constructors count as one
- * match, for both decisions; `total` and the candidates still list each of them.
- * Everything, links included, is read from one snapshot of the index.
- */
-export function symbolContextTool(args: { qualified_name: string; repo?: string }) {
-  return inSnapshot(() => symbolContext(args));
+/** A call that could not be answered, with the protocol's error mark. "Nothing found" is an answer, not a failure. */
+function failure(text: string, tracer?: { toJSON(): unknown }): ToolResponse {
+  return { ...textResponse(text + maybeAppendTracePointer(tracer)), isError: true };
 }
 
-async function symbolContext({ qualified_name, repo }: { qualified_name: string; repo?: string }) {
-  let target: (CiSymbol & { file_path: string; repo_name: string }) | undefined =
-    (await findSymbolByQualifiedName(qualified_name, repo))[0];
-  if (!target) {
-    const short = await findSymbolsByShortName(qualified_name, repo);
-    if (!short) return textResponse(`No symbol found matching: ${qualified_name}`);
-    const hits = withoutOwnConstructors(short.symbols, short.total);
-    const single = hits?.length === 1 && (short.matchedBy === "suffix" || !qualified_name.includes("."));
-    if (single) target = hits[0];
-    else {
-      const linked = await attachLinks(short.symbols);
-      return jsonResponse({
-        candidates: linked.map((c) => ({
-          qualified_name: c.qualified_name,
-          kind: c.kind,
-          file: `${c.repo_name}/${c.file_path}`,
-          lines: `${c.start_line}-${c.end_line}`,
-          ...(c.github_url ? { commit: c.commit, github_url: c.github_url } : {}),
-        })),
-        total: short.total,
-        // Reached with one hit only for a dotted query matched by name only.
-        note: hits?.length === 1 ? ONE_NAME_MATCH_NOTE : SHORT_NAME_NOTE,
-      });
+/** impact: the lookup, the traversals and the links are read from one snapshot of the index. */
+export function impactTool(
+  args: { qualified_name: string; repo?: string; line?: number; max_depth?: number; archetype_exclude?: Archetype[] },
+  tracer?: ImpactTracer,
+): Promise<ToolResponse> {
+  const { qualified_name, repo, line, max_depth: maxDepth = 3, archetype_exclude: archetypeExclude } = args;
+  tracer?.setQuery(qualified_name, maxDepth, repo);
+  return inSnapshot(async () => {
+    const unknown = await unknownRepo(repo, tracer);
+    if (unknown) return unknown;
+    try {
+      const result = await analyzeImpact(qualified_name, { repo, line, maxDepth, tracer, archetypeExclude });
+      if (!result) return textResponse(`No symbol found matching: ${qualified_name}` + maybeAppendTracePointer(tracer));
+      return jsonResponseWithTrace(result, tracer);
+    } catch (err) {
+      if (!(err instanceof NoSymbolAtLineError)) throw err;
+      return failure(err.message, tracer);
     }
-  }
+  });
+}
 
-  const [incoming, outgoing] = await Promise.all([
-    getIncomingEdges(target.id),
-    getOutgoingEdges(target.id),
-  ]);
+/**
+ * symbol_context: the context of the symbol `qualified_name` means (see lookupSymbols), the
+ * joined context when several share the name, or candidates and no context. Everything, links
+ * included, is read from one snapshot of the index.
+ */
+export function symbolContextTool(args: { qualified_name: string; repo?: string; line?: number }): Promise<ToolResponse> {
+  const { qualified_name, repo, line } = args;
+  return inSnapshot(async () => {
+    const unknown = await unknownRepo(repo);
+    if (unknown) return unknown;
+    try {
+      const found = await lookupSymbols(qualified_name, { repo, line });
+      if (!found) return textResponse(`No symbol found matching: ${qualified_name}`);
+      return jsonResponse("candidates" in found ? found : await contextOf(found.matches));
+    } catch (err) {
+      if (!(err instanceof NoSymbolAtLineError)) throw err;
+      return failure(err.message);
+    }
+  });
+}
+
+/**
+ * The first match's `symbol` and the edges of all of them by kind, one row per edge. With
+ * several matches also `overloads`, and on each row the `n` of the overload it belongs to.
+ */
+async function contextOf(matches: Target[]) {
+  const [target] = matches;
+  const edges = await Promise.all(
+    matches.map(async (m) => {
+      const [incoming, outgoing] = await Promise.all([getIncomingEdges(m.id), getOutgoingEdges(m.id)]);
+      return { incoming, outgoing };
+    }),
+  );
+  const joined = matches.length > 1;
+  const rows = (of: (e: (typeof edges)[number]) => EdgeNeighbor[]) =>
+    edges.flatMap((e, i) => (joined ? of(e).map((row) => ({ ...row, overload: i + 1 })) : of(e)));
 
   const [linked] = await attachLinks([target]);
-  const buckets = edgeBuckets(incoming, outgoing);
+  const buckets = edgeBuckets(rows((e) => e.incoming), rows((e) => e.outgoing));
   const linkedBuckets = Object.fromEntries(
     await Promise.all(Object.entries(buckets).map(async ([k, v]) => [k, await attachLinks(v)] as const)),
   );
-  return jsonResponse({
+  return {
     symbol: {
       name: target.name,
       qualified_name: target.qualified_name,
@@ -318,19 +288,23 @@ async function symbolContext({ qualified_name, repo }: { qualified_name: string;
       visibility: target.visibility,
       ...(linked.github_url ? { commit: linked.commit, github_url: linked.github_url } : {}),
     },
+    ...(joined
+      ? { overloads: matches.map((m, i) => ({ ...overloadOf(m, i), callers: callerCount(edges[i].incoming) })) }
+      : {}),
     ...linkedBuckets,
-  });
+  };
 }
 
 /** file_outline: a file's symbols as a tree, read from one snapshot of the index. */
 export function fileOutlineTool({ repo: repoName, path: filePath }: { repo: string; path: string }) {
   return inSnapshot(async () => {
+    if (!(await getRepo(repoName))) return failure(repoNotFound(repoName));
     const [file] = await sql<{ id: string }[]>`
       SELECT f.id FROM ci_files f
       JOIN ci_repos r ON r.id = f.repo_id
       WHERE r.name = ${repoName} AND f.path = ${filePath}
     `;
-    if (!file) return textResponse(`File not found: ${repoName}/${filePath}`);
+    if (!file) return failure(`File not found: ${repoName}/${filePath}`);
 
     const symbols = await getSymbolsByFile(file.id);
     const tree = symbols
@@ -343,6 +317,13 @@ export function fileOutlineTool({ repo: repoName, path: filePath }: { repo: stri
     return jsonResponse(tree);
   });
 }
+
+/** How `symbol_context` and `impact` read `qualified_name` (see lookupSymbols). */
+const LOOKUP_TEXT =
+  "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment; a class matched together with its own constructors answers as the class. " +
+  "It returns JSON `candidates` (at most 10, with `total` and a `note`) and nothing else when the matches have several qualified names, when the same one is in several repos, or when a query with a `.` matches by its last segment only. Each candidate has the number of `overloads` that share its name. Call the same tool again as the `note` says, with a candidate's qualified_name, and with `repo` when that name is in several repos. ";
+const LINE_ARG =
+  "Only the overloads that start on this line, as `overloads` lists them, in any file: usually one, but several give a joined answer. An error lists the lines there are when none does; ignored when the answer is `candidates`";
 
 function createServer(): McpServer {
 const server = new McpServer({
@@ -364,6 +345,9 @@ server.tool(
   },
   async ({ query, repo, kind, language, limit, trace }) => {
     const tracer = gateTracer(trace, () => new SearchTracer());
+    tracer?.setQuery(query, { repo, kind, language });
+    const unknown = await unknownRepo(repo, tracer);
+    if (unknown) return unknown;
     const results = await hybridSearch(query, { repo, kind, language, limit, tracer });
     return jsonResponseWithTrace(await attachLinks(results), tracer);
   },
@@ -373,23 +357,29 @@ server.tool(
   "symbol_context",
   "Get full context for a symbol: callers, callees, inheritance, overrides (ancestor methods it overrides) and overridden_by (its implementations), file location. " +
     "Pass a qualified name. A TypeScript one is `<module>.<name>`, a class member's `<module>.<Class>.<member>`, where the module is the file path from the repo root without its extension and with every other `.` replaced by `_` (e.g. `src/hooks/useFoo.useFoo`). " +
-    "When no symbol has exactly that qualified name, it takes the symbols whose qualified name ends with it at a `.` or `/`, else those whose name is its last `.`-segment. " +
-    "One suffix match, or one name match for a query without a `.`, returns that symbol's context; a class matched together with its own constructors counts as one match on the class. " +
-    "Otherwise it returns JSON `candidates` (at most 10, with `total` and a `note`) and no context: several matches, or a query with a `.` whose one match is by name only, which gets the name-only note (a class matched by name with its own constructors lists them all, and `total` counts them all). Call again with a candidate's qualified_name. " +
-    "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one.",
+    LOOKUP_TEXT +
+    "When several symbols share the qualified name (overloads, but also for example a property and a function, same-named local variables, or top-level declarations of one package in several files; each has its `kind` in `overloads`), the answer covers them all: `overloads` lists each with its number `n`, kind, file, line, signature and `callers` (how many different symbols call it), `symbol` is the first of them, and each row in the other lists has `overload`, the `n` it belongs to. A call from one overload to another is listed. " +
+    "Pass `line` to keep only the overloads that start on that line: usually one. Several on the same line, also in different files, are still answered together. " +
+    "The symbol and each neighbour from a github.com repo carry `commit` and `github_url`: cite the link as given, never build one. The entries in `overloads` carry none: call again with `line`, and `symbol` has the link (of the first one, when several start on that line).",
   {
     qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),
     repo: z.string().optional().describe("Filter to a specific repository"),
+    line: z.number().int().optional().describe(LINE_ARG),
   },
-  async ({ qualified_name, repo }) => symbolContextTool({ qualified_name, repo }),
+  async (args) => symbolContextTool(args),
 );
 
 server.tool(
   "impact",
-  "Analyze blast radius: what code is transitively affected if this symbol changes? Each result is tagged with an archetype (controller/service/mapper/dto/entity/repository/test/config/util/builder/exception/other) so the agent can filter or prioritize. `archetype_counts` shows the pre-filter distribution.",
+  "Analyze blast radius: what code is transitively affected if this symbol changes? Each result is tagged with an archetype (controller/service/mapper/dto/entity/repository/test/config/util/builder/exception/other) so the agent can filter or prioritize. `archetype_counts` shows the pre-filter distribution. " +
+    LOOKUP_TEXT +
+    "When several symbols share the qualified name (overloads, but also for example a property and a function, same-named local variables, or top-level declarations of one package in several files; each has its `kind` in `overloads`), the answer joins them: `overloads` lists each with its number `n`, kind, file, line, signature and `affected` (the size of its own blast radius), `affected_total` is the number of different symbols affected, and each entry in `affected` has `overloads`, the `n` of each overload that reaches it. These counts are taken before `archetype_exclude`, and the overloads themselves are not in the list. An entry's depth, confidence, edge_kind, resolution and via describe one path only: each overload's shortest path to it is taken, and of those the strongest is shown (any other edge before an import, then the highest confidence). Longer paths and the other overloads' paths are not shown; `line` shows the shortest path from the overloads on that line. " +
+    "Pass `line` to keep only the overloads that start on that line: usually one. Several on the same line, also in different files, are still joined. The answer with `line` also lists the other overloads that call those, so it can be larger than their count in the joined answer. " +
+    "Java and Kotlin constructor calls (`new Foo()`, `Foo()`) are not in the graph: a constructor's own name gives 0, and its class shows who imports or extends it, not who creates one. Use `search_pattern` to find those.",
   {
-    qualified_name: z.string().describe("Fully qualified symbol name"),
+    qualified_name: z.string().describe("Qualified symbol name; a suffix or bare name falls back as described above"),
     repo: z.string().optional().describe("Filter to a specific repository"),
+    line: z.number().int().optional().describe(LINE_ARG),
     max_depth: z.number().optional().describe("Max traversal depth (default 3)"),
     archetype_exclude: z
       .array(z.enum(ARCHETYPES))
@@ -399,19 +389,7 @@ server.tool(
       ),
     trace: z.boolean().optional().describe("If true, attach a trace pointer URL to the response"),
   },
-  async ({ qualified_name, repo, max_depth, archetype_exclude, trace }) => {
-    const tracer = gateTracer(trace, () => new ImpactTracer());
-    const result = await analyzeImpact(qualified_name, {
-      repo,
-      maxDepth: max_depth,
-      tracer,
-      archetypeExclude: archetype_exclude,
-    });
-    if (!result) {
-      return textResponse(`No symbol found matching: ${qualified_name}` + maybeAppendTracePointer(tracer));
-    }
-    return jsonResponseWithTrace(result, tracer);
-  },
+  async ({ trace, ...args }) => impactTool(args, gateTracer(trace, () => new ImpactTracer())),
 );
 
 server.tool(
@@ -445,10 +423,10 @@ server.tool(
     top_k: z.number().optional().describe("How many candidate symbols to expand with full context (default 5)"),
     max_depth: z.number().optional().describe("Blast-radius traversal depth per candidate (default 2 — kept lower than `impact` since K candidates are expanded)"),
   },
-  async ({ ticket, repo, top_k, max_depth }) => {
-    const result = await analyzeTicket(ticket, { repo, topK: top_k, maxDepth: max_depth });
-    return jsonResponse(result);
-  },
+  async ({ ticket, repo, top_k, max_depth }) =>
+    inSnapshot(async () =>
+      (await unknownRepo(repo)) ?? jsonResponse(await analyzeTicket(ticket, { repo, topK: top_k, maxDepth: max_depth })),
+    ),
 );
 
 server.tool(
@@ -475,20 +453,20 @@ server.tool(
     const [repoRow] = await sql<{ path: string }[]>`
       SELECT path FROM ci_repos WHERE name = ${repoName}
     `;
-    if (!repoRow) return textResponse(repoNotFound(repoName));
-    if (!existsSync(repoRow.path)) return textResponse(treeMissing(repoName));
+    if (!repoRow) return failure(repoNotFound(repoName));
+    if (!existsSync(repoRow.path)) return failure(treeMissing(repoName));
 
     const resolved = await realSourcePath(repoRow.path, filePath);
     // Report the caller-supplied relative path, never the absolute server path.
     if ("error" in resolved) {
-      return textResponse(
+      return failure(
         resolved.error === "escape"
           ? `Path escapes repository: ${filePath}`
           : `File not found: ${repoName}/${filePath}`,
       );
     }
     const file = Bun.file(resolved.path);
-    if (!await file.exists()) return textResponse(`File not found: ${repoName}/${filePath}`);
+    if (!await file.exists()) return failure(`File not found: ${repoName}/${filePath}`);
 
     const source = await file.text();
     const lines = source.split("\n");
@@ -497,10 +475,10 @@ server.tool(
 
     const start = Math.max(1, start_line ?? 1);
     if (end_line !== undefined && end_line < start) {
-      return textResponse(`end_line ${end_line} is before start_line ${start}`);
+      return failure(`end_line ${end_line} is before start_line ${start}`);
     }
     if (start > lines.length) {
-      return textResponse(`Line ${start} is past the end of ${repoName}/${filePath} (${lines.length} lines)`);
+      return failure(`Line ${start} is past the end of ${repoName}/${filePath} (${lines.length} lines)`);
     }
     const end = Math.min(lines.length, end_line ?? lines.length);
     const slice = lines.slice(start - 1, end);
@@ -559,8 +537,8 @@ server.tool(
     let repos: { name: string; path: string }[];
     if (repo) {
       const r = await getRepo(repo);
-      if (!r) return textResponse(repoNotFound(repo) + maybeAppendTracePointer(tracer));
-      if (!existsSync(r.path)) return textResponse(treeMissing(repo) + maybeAppendTracePointer(tracer));
+      if (!r) return failure(repoNotFound(repo), tracer);
+      if (!existsSync(r.path)) return failure(treeMissing(repo), tracer);
       repos = [r];
     } else {
       repos = await listRepos();
@@ -577,7 +555,9 @@ server.tool(
     repos = repos.filter((r) => existsSync(r.path));
     const missingNote = missingTrees.length > 0 ? `\n${missingTrees.join("\n")}` : "";
     if (repos.length === 0) {
-      return textResponse((missingTrees.length > 0 ? missingTrees.join("\n") : "No indexed repositories found") + maybeAppendTracePointer(tracer));
+      return missingTrees.length > 0
+        ? failure(missingTrees.join("\n"), tracer)
+        : textResponse("No indexed repositories found" + maybeAppendTracePointer(tracer));
     }
 
     const args = rgArgs({ pattern, pathGlob: path_glob, contextLines: context_lines, maxResults: max_results });
@@ -596,7 +576,7 @@ server.tool(
 
     // Exit code 1 = no matches (not an error)
     if (proc.exitCode !== 0 && proc.exitCode !== 1) {
-      return textResponse(`ripgrep error (exit ${proc.exitCode}): ${stderr.trim()}` + maybeAppendTracePointer(tracer));
+      return failure(`ripgrep error (exit ${proc.exitCode}): ${stderr.trim()}`, tracer);
     }
 
     const matches: {
@@ -706,6 +686,7 @@ server.tool(
     limit: z.number().optional().describe("Max files to return (default 200)"),
   },
   async ({ repo: repoName, path: dirPath, pattern: globPattern, limit = 200 }) => {
+    if (!(await getRepo(repoName))) return failure(repoNotFound(repoName));
     const dirFilter = dirPath
       ? sql`AND f.path LIKE ${(dirPath.endsWith("/") ? dirPath : dirPath + "/") + '%'}`
       : sql``;

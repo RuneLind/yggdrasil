@@ -99,7 +99,8 @@ describe("the database argument", () => {
     expect(refusalFor(`postgresql://${user}@127.0.0.1:5435/muninn`, {})).toMatch(SHARED);
   });
 
-  test.each(["u:a/b", "u:a?b", "u:a#b", "u:a@b", "u:a\\b", "u:a b", "u:a,b@c", "a/b:p"])(
+  // The last four: a `%` that starts no escape, or one whose byte is not UTF-8, on which postgres.js throws.
+  test.each(["u:a/b", "u:a?b", "u:a#b", "u:a@b", "u:a\\b", "u:a b", "u:a,b@c", "a/b:p", "u:50%", "u:a%zz", "u%:p", "u:%ff"])(
     "refuses %s before the @, and says to percent-encode it",
     (user) => {
       const refusal = refusalFor(`postgresql://${user}@127.0.0.1:55012/scratch`, {});
@@ -173,6 +174,19 @@ describe("the databases the environment names", () => {
     expect(driverReads(configured)).toBe(`127.0.0.1:6000/${database}`);
     const refusal = refusalFor(url, { DATABASE_URL: configured });
     if (reason) expect(refusal).toMatch(reason);
+    else expect(refusal).toBeNull();
+  });
+
+  // Postgres cuts a name to 63 bytes, so these are one database there.
+  const LONG = "d".repeat(63);
+  test.each([
+    ["the configured name is longer", LONG, `${LONG}x`, true],
+    ["the argument is longer", `${LONG}x`, LONG, true],
+    ["both are longer and differ after 63", `${LONG}x`, `${LONG}y`, true],
+    ["they differ at character 63", LONG, `${LONG.slice(1)}xy`, false],
+  ])("a long database name: %s", (_, asked, configured, same) => {
+    const refusal = refusalFor(at(`127.0.0.1:6000/${asked}`), { DATABASE_URL: at(`127.0.0.1:6000/${configured}`) });
+    if (same) expect(refusal).toMatch(MAY_BE);
     else expect(refusal).toBeNull();
   });
 
