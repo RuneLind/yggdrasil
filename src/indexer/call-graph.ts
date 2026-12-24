@@ -5,7 +5,7 @@ import { canonicalType } from "./overloads.ts";
 import { nodeText, walkTree, findNamedChild } from "./ast-utils.ts";
 import { extractJavaCalls, extractKotlinCalls, type ExtractedCall } from "./scope-walk.ts";
 import { extractTsCalls, extractTsStaticProperties, type TsStaticProperty } from "./ts-calls.ts";
-import type { Node as SyntaxNode } from "web-tree-sitter";
+import type { Node as SyntaxNode, Tree } from "web-tree-sitter";
 
 export { classifyReceiver, type ExtractedCall, type ReceiverKind } from "./scope-walk.ts";
 
@@ -88,7 +88,7 @@ export function resetMissingExtractorWarnings(): void {
 
 export function extractCallGraph(
   source: string,
-  tree: ReturnType<import("web-tree-sitter").Parser["parse"]>,
+  tree: Tree,
   lang: SupportedLanguage,
   extraction: ExtractionResult,
 ): CallGraphResult {
@@ -111,7 +111,7 @@ export function extractCallGraph(
   adapter.extractCalls(tree.rootNode, source, calls);
   adapter.extractInheritance(tree.rootNode, source, extraction, inheritance);
   if (lang === "typescript" || lang === "tsx") {
-    return { calls, inheritance, tsStaticProperties: extractTsStaticProperties(tree!.rootNode, source) };
+    return { calls, inheritance, tsStaticProperties: extractTsStaticProperties(tree.rootNode, source) };
   }
 
   return { calls, inheritance };

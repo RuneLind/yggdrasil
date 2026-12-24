@@ -4,13 +4,13 @@ import { analyzeImpact } from "../src/search/impact.ts";
 /**
  * Integration smoke test for archetype tagging against a live index.
  *
- * Gated on YGGDRASIL_INTEGRATION_TESTS=1 because it needs:
+ * Gated on YGGDRASIL_REAL_INDEX_TESTS=1 because it needs (CI has no such index):
  *   - a running Postgres with the ci_* schema migrated
  *   - melosys-api indexed (Behandling at minimum)
  *
- * Run with: `YGGDRASIL_INTEGRATION_TESTS=1 bun test tests/archetype.integration.test.ts`
+ * Run with: `YGGDRASIL_REAL_INDEX_TESTS=1 bun test tests/archetype.integration.test.ts`
  */
-const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
+const RUN = process.env.YGGDRASIL_REAL_INDEX_TESTS === "1";
 
 describe.skipIf(!RUN)("archetype tagging against real melosys-api index", () => {
   // No closeDb() here: bun runs every test file in one process on one shared pool,

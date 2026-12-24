@@ -4,7 +4,7 @@ import type { SymbolInsert } from "../db/symbols.ts";
 import { nodeText, findNamedChild } from "./ast-utils.ts";
 import { canonicalType } from "./overloads.ts";
 import { misparsedKotlinLambdas, type MisparsedLambda } from "./kotlin-delegation.ts";
-import type { Node as SyntaxNode } from "web-tree-sitter";
+import type { Node as SyntaxNode, Tree } from "web-tree-sitter";
 
 export type SymbolKind = "class" | "interface" | "enum" | "method" | "function" |
   "constructor" | "object" | "field" | "property" | "type" | "unknown";
@@ -161,7 +161,7 @@ export interface ExtractionResult {
  */
 export function extractSymbols(
   source: string,
-  tree: ReturnType<import("web-tree-sitter").Parser["parse"]>,
+  tree: Tree,
   lang: SupportedLanguage,
   language: Language,
   relativePath?: string,
@@ -272,7 +272,7 @@ export function extractSymbols(
     }
   }
 
-  const misparsed = lang === "kotlin" ? misparsedKotlinLambdas(tree!.rootNode, source) : new Map<number, MisparsedLambda>();
+  const misparsed = lang === "kotlin" ? misparsedKotlinLambdas(tree.rootNode, source) : new Map<number, MisparsedLambda>();
   for (let i = 0; i < symbols.length; i++) {
     const parent = symbols[i].parentIndex === null ? null : symbols[symbols[i].parentIndex!];
     const scope = enclosingScope(nodes[i], parent, misparsed);
@@ -280,7 +280,7 @@ export function extractSymbols(
     if (scope.companion) symbols[i].isStatic = true;
   }
 
-  const ts = lang === "typescript" || lang === "tsx" ? tsModuleBindings(tree!.rootNode, source) : { imports: [], exports: [] };
+  const ts = lang === "typescript" || lang === "tsx" ? tsModuleBindings(tree.rootNode, source) : { imports: [], exports: [] };
   return { packageName, symbols, imports, tsImports: ts.imports, tsExports: ts.exports };
 }
 
@@ -691,7 +691,7 @@ const CLASS_NODES: ReadonlySet<string> = new Set(["class_declaration", "interfac
 
 const CAPTURE_TO_KIND: Record<string, SymbolKind> = {
   class: "class", interface: "interface", enum: "enum",
-  method: "method", function: "function", constructor: "constructor",
+  method: "method", function: "function", constructor: "constructor" as const,
   object: "object", field: "field", property: "property", type_alias: "type",
   const_function: "function", field_method: "method",
 };

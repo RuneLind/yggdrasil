@@ -26,6 +26,10 @@ await initParser();
 const language = await loadLanguage(lang);
 const source = await readFile(filePath, "utf-8");
 const tree = parseSource(source, language);
+if (!tree) {
+  console.error(`Tree-sitter returned no tree for ${filePath}`);
+  process.exit(1);
+}
 
 // Print root node type and top-level children
 console.log(`Root node type: ${tree.rootNode.type}`);

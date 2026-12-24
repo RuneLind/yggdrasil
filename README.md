@@ -485,6 +485,20 @@ The report scores the depth-1 `impact` result, with raw incoming `calls` edges a
 
 `bun run eval:ts-callers [fixture.json] [--repo <name>]` scores TypeScript callers against the TypeScript compiler's language service. The default fixture, `eval/fixtures/melosys-web-callers.json`, was built at melosys-web `ff132e167` with `bun scripts/build-ts-callers-fixture.ts <repo-path>` (`--out`, `--repo`, `--seed`). The builder loads every file yggdrasil indexes into a language service with no `node_modules` (package imports stay unresolved, relative ones resolve) and picks 40 symbols with a fixed seed: 10 hooks, 10 components (3 reached as `<Nav.X>`, 2 wrapped by a default `connect(…)(X)`/`connector(X)`), 10 functions reached as `Api.X.f` or `Utils.x.f`, and 10 other functions or class methods, each with at least one production caller. A symbol's expected callers are its `findReferences` hits in call position or as a JSX opening or self-closing tag in non-test files (`*.test.*`, `*.spec.*`), keyed by (file, owner); for a wrapped component, the default export's hits are added. The owner follows the stored rule (`scripts/ts-oracle.ts`), and hits with no owner are listed apart in the fixture. The eval runs the real `symbol_context` handler for each symbol and prints recall and precision overall and per group, then every miss and false positive.
 
+## Tests
+
+```bash
+bun run typecheck                          # src/ and scripts/
+bun test                                   # tests that need no database schema
+YGGDRASIL_INTEGRATION_TESTS=1 bun test     # also the integration tests
+```
+
+The integration tests write to the database in `DATABASE_URL` and create and drop databases on its server, so point it at a throwaway Postgres with pgvector that `bun run db:migrate` has run on. Tests also need `rg` and `git` on the path.
+
+`YGGDRASIL_REAL_INDEX_TESTS=1` turns on 4 more tests, in `tests/archetype.integration.test.ts` and `tests/hybrid-search.integration.test.ts`. They only read, and need a database that holds an index of melosys-api with embeddings.
+
+CI (`.github/workflows/ci.yml`) runs the type check and the integration tests on every pull request and every push to main, without the 4 real-index tests.
+
 ## Configuration
 
 ### repos.json

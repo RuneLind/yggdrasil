@@ -6,11 +6,11 @@ import { sql } from "../src/db/connection.ts";
 /**
  * Integration test for the FTS OR-fallback (F2) in hybrid search.
  *
- * Gated on YGGDRASIL_INTEGRATION_TESTS=1 because it needs:
+ * Gated on YGGDRASIL_REAL_INDEX_TESTS=1 because it needs (CI has no such index):
  *   - a running Postgres with the ci_* schema migrated
  *   - melosys-api indexed *with embeddings*
  *
- * Run with: `YGGDRASIL_INTEGRATION_TESTS=1 bun test tests/hybrid-search.integration.test.ts`
+ * Run with: `YGGDRASIL_REAL_INDEX_TESTS=1 bun test tests/hybrid-search.integration.test.ts`
  *
  * Regression guard for the 2026-05-04 "natural-language search returns []" bug:
  * plainto_tsquery ANDs every token, so a 6-word query matches no single symbol's
@@ -18,7 +18,7 @@ import { sql } from "../src/db/connection.ts";
  * works) and the FTS leg retries with the tokens ORed together when the strict AND
  * yields nothing.
  */
-const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
+const RUN = process.env.YGGDRASIL_REAL_INDEX_TESTS === "1";
 
 // 6-word NL query. The strict-AND FTS leg returns 0; the OR-fallback must kick in.
 const NL_QUERY = "søknad journalføring eksisterende sak opprett behandling";
