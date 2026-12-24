@@ -12,6 +12,7 @@
     "db:migrate": "bun run scripts/migrate.ts",
     "eval:callers": "bun run scripts/eval-callers.ts",
     "eval:ts-callers": "bun run scripts/eval-ts-callers.ts",
+    "check:stability": "bun run scripts/check-index-stability.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

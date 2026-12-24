@@ -21,6 +21,19 @@ export interface CiSymbol {
   extension_receiver?: string | null;
 }
 
+/**
+ * CiSymbol's columns, without the optional ones and without `embedding` and `search_vector`,
+ * which would balloon the answers. Named, never `*`: see REPO_COLUMNS in repos.ts.
+ */
+const SYMBOL_COLUMNS = Object.keys({
+  id: true, file_id: true, name: true, qualified_name: true, kind: true, parent_id: true,
+  start_line: true, end_line: true, signature: true, doc_comment: true, visibility: true, is_static: true,
+} satisfies Record<RequiredKeys<CiSymbol>, true>);
+type RequiredKeys<T> = { [K in keyof T]-?: undefined extends T[K] ? never : K }[keyof T];
+
+/** SYMBOL_COLUMNS of the table alias `s`. */
+const symbolColumns = () => sql(SYMBOL_COLUMNS.map((c) => `s.${c}`));
+
 export interface SymbolInsert {
   file_id: string;
   name: string;
@@ -154,7 +167,7 @@ export async function findSymbolByQualifiedName(
   // and callers take [0]. ORDER BY makes that pick deterministic across identical
   // calls instead of relying on Postgres's physical row order.
   return sql`
-    SELECT s.*, f.path as file_path, r.name as repo_name
+    SELECT ${symbolColumns()}, s.min_params, s.max_params, f.path as file_path, r.name as repo_name
     FROM ci_symbols s
     JOIN ci_files f ON f.id = s.file_id
     JOIN ci_repos r ON r.id = f.repo_id
@@ -186,8 +199,7 @@ export async function findSymbolsByShortName(
   const repoFilter = repoName ? sql`AND r.name = ${repoName}` : sql``;
   const lastSegment = query.slice(query.lastIndexOf(".") + 1);
   const run = (match: ReturnType<typeof sql>) => sql<(CiSymbol & { file_path: string; repo_name: string; total: number })[]>`
-    SELECT s.id, s.file_id, s.name, s.qualified_name, s.kind, s.parent_id,
-           s.start_line, s.end_line, s.signature, s.doc_comment, s.visibility, s.is_static,
+    SELECT ${symbolColumns()},
            f.path AS file_path, r.name AS repo_name, (count(*) OVER ())::int AS total
     FROM ci_symbols s
     JOIN ci_files f ON f.id = s.file_id
@@ -209,15 +221,12 @@ export async function findSymbolsByShortName(
 
 /** Resolve a symbol by its DB id, with file_path + repo_name joined in.
  *  Lets callers that already hold a concrete id (search candidates) avoid a
- *  lossy re-resolution by qualified_name.
- *  Explicit column list (like getSymbolsByFile) so the 384-dim embedding vector and
- *  the search_vector tsvector — neither in CiSymbol — aren't fetched and discarded. */
+ *  lossy re-resolution by qualified_name. */
 export async function getSymbolById(
   id: string,
 ): Promise<(CiSymbol & { file_path: string; repo_name: string }) | null> {
   const [row] = await sql<(CiSymbol & { file_path: string; repo_name: string })[]>`
-    SELECT s.id, s.file_id, s.name, s.qualified_name, s.kind, s.parent_id,
-           s.start_line, s.end_line, s.signature, s.doc_comment, s.visibility, s.is_static,
+    SELECT ${symbolColumns()},
            f.path as file_path, r.name as repo_name
     FROM ci_symbols s
     JOIN ci_files f ON f.id = s.file_id
@@ -230,11 +239,8 @@ export async function getSymbolById(
 export async function getSymbolsByFile(
   fileId: string,
 ): Promise<CiSymbol[]> {
-  // Explicit column list — the table also has embedding (384-dim vector) and
-  // search_vector (FTS tsvector) which would balloon JSON responses if returned.
   return sql<CiSymbol[]>`
-    SELECT id, file_id, name, qualified_name, kind, parent_id,
-           start_line, end_line, signature, doc_comment, visibility, is_static
+    SELECT ${sql(SYMBOL_COLUMNS)}
     FROM ci_symbols
     WHERE file_id = ${fileId}
     ORDER BY start_line

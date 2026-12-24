@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { findSymbolByQualifiedName } from "../src/db/symbols.ts";
 import { createFixtureRepo, type FixtureRepo } from "./helpers/fixture-repo.ts";
 import { runEval, tempFixture } from "./helpers/run-eval.ts";
 
@@ -83,6 +84,11 @@ public class OvBruker {
 
   afterAll(async () => {
     await repo?.cleanup();
+  });
+
+  test("the overload lookup returns the parameter counts the eval narrows by", async () => {
+    const overloads = await findSymbolByQualifiedName("no.nav.test.Ov.f", repo.name);
+    expect(overloads.map((o) => [o.min_params, o.max_params])).toEqual([[1, 1], [2, 2]]);
   });
 
   const fixture = (repoName: string, file: string) =>

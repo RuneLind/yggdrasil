@@ -1,4 +1,4 @@
-import { sql } from "../db/connection.ts";
+import { inTransaction, sql } from "../db/connection.ts";
 import { insertEdgesInBatches, type EdgeInsert } from "../db/edges.ts";
 import type { ExtractedImport, TsImport, TsExport } from "./symbol-extractor.ts";
 
@@ -418,20 +418,20 @@ export async function rebuildTsBindings(repoId: string): Promise<TsResolveOutput
     ...result.imports.map((r) => ({ ...r, role: "import" })),
     ...result.exports.map((r) => ({ ...r, role: "export" })),
   ];
-  await sql.begin(async (tx) => {
-    await tx`
+  await inTransaction(async () => {
+    await sql`
       DELETE FROM ci_ts_bindings b USING ci_files f
       WHERE b.file_id = f.id AND f.repo_id = ${repoId}`;
     for (let i = 0; i < rows.length; i += 5000) {
       const chunk = rows.slice(i, i + 5000);
-      await tx`
+      await sql`
         INSERT INTO ci_ts_bindings (file_id, role, name, target_symbol_id, target_file_id)
         SELECT * FROM unnest(
-          ${tx.array(chunk.map((r) => r.fileId))}::uuid[],
-          ${tx.array(chunk.map((r) => r.role))}::text[],
-          ${tx.array(chunk.map((r) => r.name))}::text[],
-          ${tx.array(chunk.map((r) => ("symbolId" in r.target ? r.target.symbolId : null)))}::uuid[],
-          ${tx.array(chunk.map((r) => ("fileId" in r.target ? r.target.fileId : null)))}::uuid[])
+          ${sql.array(chunk.map((r) => r.fileId))}::uuid[],
+          ${sql.array(chunk.map((r) => r.role))}::text[],
+          ${sql.array(chunk.map((r) => r.name))}::text[],
+          ${sql.array(chunk.map((r) => ("symbolId" in r.target ? r.target.symbolId : null)))}::uuid[],
+          ${sql.array(chunk.map((r) => ("fileId" in r.target ? r.target.fileId : null)))}::uuid[])
         ON CONFLICT DO NOTHING`;
     }
   });

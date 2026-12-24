@@ -14,7 +14,7 @@ import { getIncomingEdges, getOutgoingEdges } from "../db/edges.ts";
 import { edgeBuckets } from "../search/symbol-context.ts";
 import { CONTAINER_KINDS } from "../indexer/symbol-extractor.ts";
 import { getRepo, listRepos, listReposWithStats } from "../db/repos.ts";
-import { dbTlsNotes, sql } from "../db/connection.ts";
+import { dbTlsNotes, inSnapshot, sql } from "../db/connection.ts";
 import { tlsLogLine } from "../db/postgres-connection.ts";
 import {
   SearchTracer,
@@ -177,9 +177,9 @@ export interface Linkable {
  * Add `commit` and `github_url` to each item whose file has a link commit
  * (ci_files.link_commit, the commit its symbols were extracted from) in a repo
  * indexed from a github.com https remote. One query reads the symbol, its file's
- * commit and the repo's github.com name together: a symbol the indexer has since
- * replaced is gone, a file being re-extracted has no commit, so a link never pairs
- * lines with another commit's content. Other items come back unchanged.
+ * commit and the repo's github.com name together: a symbol an index run has replaced
+ * since `items` was read (`search` reads outside a snapshot) is gone, so a link never
+ * pairs lines with another commit's content. Other items come back unchanged.
  */
 export async function attachLinks<T extends Linkable>(items: T[]): Promise<(T & { commit?: string; github_url?: string })[]> {
   const ids = [...new Set(items.map((i) => i.symbol_id ?? i.id).filter((id): id is string => !!id))];
@@ -265,9 +265,13 @@ function withoutOwnConstructors<T extends CiSymbol>(matches: T[], total: number)
  * for a query without a `.`, answers with its context; otherwise candidates and no context,
  * so a short name never silently picks one. A class and its own constructors count as one
  * match, for both decisions; `total` and the candidates still list each of them.
+ * Everything, links included, is read from one snapshot of the index.
  */
-export async function symbolContextTool(args: { qualified_name: string; repo?: string }) {
-  const { qualified_name, repo } = args;
+export function symbolContextTool(args: { qualified_name: string; repo?: string }) {
+  return inSnapshot(() => symbolContext(args));
+}
+
+async function symbolContext({ qualified_name, repo }: { qualified_name: string; repo?: string }) {
   let target: (CiSymbol & { file_path: string; repo_name: string }) | undefined =
     (await findSymbolByQualifiedName(qualified_name, repo))[0];
   if (!target) {
@@ -315,6 +319,28 @@ export async function symbolContextTool(args: { qualified_name: string; repo?: s
       ...(linked.github_url ? { commit: linked.commit, github_url: linked.github_url } : {}),
     },
     ...linkedBuckets,
+  });
+}
+
+/** file_outline: a file's symbols as a tree, read from one snapshot of the index. */
+export function fileOutlineTool({ repo: repoName, path: filePath }: { repo: string; path: string }) {
+  return inSnapshot(async () => {
+    const [file] = await sql<{ id: string }[]>`
+      SELECT f.id FROM ci_files f
+      JOIN ci_repos r ON r.id = f.repo_id
+      WHERE r.name = ${repoName} AND f.path = ${filePath}
+    `;
+    if (!file) return textResponse(`File not found: ${repoName}/${filePath}`);
+
+    const symbols = await getSymbolsByFile(file.id);
+    const tree = symbols
+      .filter((s) => !s.parent_id)
+      .map((parent) => ({
+        ...parent,
+        children: symbols.filter((s) => s.parent_id === parent.id),
+      }));
+
+    return jsonResponse(tree);
   });
 }
 
@@ -432,24 +458,7 @@ server.tool(
     repo: z.string().describe("Repository name"),
     path: z.string().describe("File path relative to repo root"),
   },
-  async ({ repo: repoName, path: filePath }) => {
-    const [file] = await sql<{ id: string }[]>`
-      SELECT f.id FROM ci_files f
-      JOIN ci_repos r ON r.id = f.repo_id
-      WHERE r.name = ${repoName} AND f.path = ${filePath}
-    `;
-    if (!file) return textResponse(`File not found: ${repoName}/${filePath}`);
-
-    const symbols = await getSymbolsByFile(file.id);
-    const tree = symbols
-      .filter((s) => !s.parent_id)
-      .map((parent) => ({
-        ...parent,
-        children: symbols.filter((s) => s.parent_id === parent.id),
-      }));
-
-    return jsonResponse(tree);
-  },
+  async ({ repo, path }) => fileOutlineTool({ repo, path }),
 );
 
 server.tool(
@@ -968,8 +977,8 @@ export function startServer(
     console.log(`[yggdrasil] ${signal}: stopping`);
     try {
       // First, and before any await: git runs in its own process groups, so nothing
-      // else ends it. No new sync run starts; one in flight is cut by the exit, and
-      // its advisory lock dies with its connection.
+      // else ends it. No new sync run starts; one in flight commits within the 5 s
+      // below, or its connection is cut and Postgres rolls it back, lock included.
       activeSync?.sync.stop();
       readiness.stop();
       // `true` closes active connections too, so a client's open MCP stream

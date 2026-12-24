@@ -1,5 +1,6 @@
 import { hybridSearch, type SearchResult } from "./hybrid-search.ts";
 import { analyzeImpactBySymbolId, type ImpactEntry } from "./impact.ts";
+import { inSnapshot } from "../db/connection.ts";
 import { getSymbolById } from "../db/symbols.ts";
 import { getIncomingEdges, getOutgoingEdges, type EdgeNeighbor } from "../db/edges.ts";
 import { edgeBuckets, withDispatchedCallers, type CallerNeighbor } from "./symbol-context.ts";
@@ -55,7 +56,12 @@ export interface AnalyzeTicketResult {
 
 const MAX_PER_BUCKET = 25;
 
-export async function analyzeTicket(
+/** Reads one snapshot of the index, on one connection: its parallel queries run one after another. */
+export function analyzeTicket(ticketText: string, options?: AnalyzeTicketOptions): Promise<AnalyzeTicketResult> {
+  return inSnapshot(() => analyzeInSnapshot(ticketText, options));
+}
+
+async function analyzeInSnapshot(
   ticketText: string,
   options?: AnalyzeTicketOptions,
 ): Promise<AnalyzeTicketResult> {

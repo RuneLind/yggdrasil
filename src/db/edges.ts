@@ -1,4 +1,4 @@
-import { sql } from "./connection.ts";
+import { inSnapshot, sql } from "./connection.ts";
 
 export type EdgeKind = "calls" | "extends" | "implements" | "imports" | "overrides";
 
@@ -58,6 +58,13 @@ export interface EdgeNeighbor {
   end_line?: number;
 }
 
+/**
+ * The order of a symbol's edges `e` with their neighbours `s` in files `f`. By content, as
+ * ids are new after every re-extract; `COLLATE "C"`, so every database gives the same order.
+ */
+const edgeOrder = () => sql`
+  ORDER BY s.qualified_name COLLATE "C", f.path COLLATE "C", e.line, e.kind, s.start_line, e.id`;
+
 export async function getIncomingEdges(symbolId: string): Promise<EdgeNeighbor[]> {
   return sql`
     SELECT e.source_id AS symbol_id, e.kind, s.name, s.qualified_name, f.path as file_path, r.name as repo_name,
@@ -67,6 +74,7 @@ export async function getIncomingEdges(symbolId: string): Promise<EdgeNeighbor[]
     JOIN ci_files f ON f.id = s.file_id
     JOIN ci_repos r ON r.id = f.repo_id
     WHERE e.target_id = ${symbolId}
+    ${edgeOrder()}
   `;
 }
 
@@ -79,6 +87,7 @@ export async function getOutgoingEdges(symbolId: string): Promise<EdgeNeighbor[]
     JOIN ci_files f ON f.id = s.file_id
     JOIN ci_repos r ON r.id = f.repo_id
     WHERE e.source_id = ${symbolId}
+    ${edgeOrder()}
   `;
 }
 
@@ -123,9 +132,9 @@ export interface ImpactRow {
 export async function getImpact(symbolId: string, maxDepth = 3): Promise<ImpactRow[]> {
   // The planner's row estimates for the recursive CTE are far too high, which triggers JIT
   // compilation (~20 ms) on a query that runs in a few.
-  return sql.begin(async (tx) => {
-    await tx`SET LOCAL jit = off`;
-    return tx<ImpactRow[]>`
+  return inSnapshot(async () => {
+    await sql`SET LOCAL jit = off`;
+    return sql<ImpactRow[]>`
     WITH RECURSIVE impact AS (
       SELECT e.source_id AS id, 1 AS depth, e.kind AS edge_kind, e.resolution,
         CASE WHEN t.via THEN t.tid END AS via_id
@@ -170,7 +179,7 @@ export async function getImpact(symbolId: string, maxDepth = 3): Promise<ImpactR
     LEFT JOIN ci_symbols v ON v.id = i.via_id
     ORDER BY s.id
   `;
-  }) as Promise<ImpactRow[]>;
+  });
 }
 
 /** A dispatched caller edge `e` of ancestor method t.tid, for a method of class t.cls (see getImpact). */

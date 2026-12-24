@@ -6,7 +6,7 @@ import { join } from "node:path";
  * Two boundaries between the server and its database, each run in a child
  * process because src/db/connection.ts builds its pool when it loads:
  *
- * - the pool's URL follows `DATABASE_URL || DB_URL || default`;
+ * - the pool's URL follows `DATABASE_URL || DB_URL || default`, its size `YGGDRASIL_DB_POOL_MAX`;
  * - before the boot check answers, /api/ready says 503 `starting`, then
  *   `database unreachable` once an attempt has timed out, and a database that
  *   accepts TCP but never answers holds one connection, not one per probe.
@@ -32,7 +32,7 @@ function freePort(): number {
 
 describe("src/db/connection.ts pool URL", () => {
   const PRINT = `const { sql } = await import(${JSON.stringify(join(ROOT, "src/db/connection.ts"))});
-    console.log(JSON.stringify({ host: sql.options.host, port: sql.options.port, database: sql.options.database }));
+    console.log(JSON.stringify({ host: sql.options.host, port: sql.options.port, database: sql.options.database, max: sql.options.max }));
     await sql.end();`;
 
   async function poolTarget(env: Record<string, string>) {
@@ -44,7 +44,7 @@ describe("src/db/connection.ts pool URL", () => {
 
   test("with only DB_URL set, the pool is on DB_URL", async () => {
     const t = await poolTarget({ DB_URL: "postgresql://u:p@db-url-host.invalid:6543/from_db_url" });
-    expect(t).toEqual({ host: ["db-url-host.invalid"], port: [6543], database: "from_db_url" });
+    expect(t).toEqual({ host: ["db-url-host.invalid"], port: [6543], database: "from_db_url", max: 10 });
   });
 
   test("DATABASE_URL wins over DB_URL", async () => {
@@ -52,7 +52,13 @@ describe("src/db/connection.ts pool URL", () => {
       DATABASE_URL: "postgresql://u:p@database-url-host.invalid:7654/from_database_url",
       DB_URL: "postgresql://u:p@db-url-host.invalid:6543/from_db_url",
     });
-    expect(t).toEqual({ host: ["database-url-host.invalid"], port: [7654], database: "from_database_url" });
+    expect(t).toEqual({ host: ["database-url-host.invalid"], port: [7654], database: "from_database_url", max: 10 });
+  });
+
+  test("YGGDRASIL_DB_POOL_MAX sets the pool's size; anything but a whole number from 1 gives 10", async () => {
+    const max = async (value: string) =>
+      (await poolTarget({ DATABASE_URL: "postgresql://u:p@h.invalid:1/d", YGGDRASIL_DB_POOL_MAX: value })).max;
+    expect(await Promise.all(["1", "25", "0", "-3", "2.5", "many", ""].map(max))).toEqual([1, 25, 10, 10, 10, 10, 10]);
   });
 });
 

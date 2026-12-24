@@ -9,8 +9,8 @@ import { git } from "./helpers/git.ts";
 
 /**
  * github.com links on tool results, on a fresh database per describe:
- * - during a re-index paused after Phase 1, and after a run that fails there, every
- *   `github_url` is absent or opens lines holding the symbol at the commit it names;
+ * - during a re-index paused after Phase 1, and after a run that fails there, every item
+ *   and link is the old index's, and opens lines holding the symbol at the commit it names;
  * - with the source tree gone, search results still carry links;
  * - a sync repo whose first clone failed on a fresh database is reported as a
  *   missing tree with the sync's reason, not as an unknown repo.
@@ -212,28 +212,34 @@ describe.skipIf(!RUN)("github.com links pair lines with their commit", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  test("while a re-index is paused after Phase 1, every link opens the symbol at its commit", async () => {
+  test("while a re-index is paused after Phase 1, readers see the old index; the new one once it is done", async () => {
+    const c1 = await git(work, "rev-parse", "HEAD");
+    const before = await repo.items();
     const c2 = await commit(svc(5));
     await index("pause", "paused");
     try {
-      const items = await linkedItems();
+      const items = await repo.items();
+      expect(items).toEqual(before);
+      expect(new Set(items.map((i) => i.commit))).toEqual(new Set([c1]));
       expect(await wrongLinks(items, work)).toEqual([]);
-      // The changed file's links already name the new commit, and an unchanged file's too.
-      expect(items.find((i) => i.name === "target")?.commit).toBe(c2);
-      expect(items.find((i) => i.name === "call")?.commit).toBe(c2);
     } finally {
       const from = h.stdout.length;
       h.child!.stdin.write("resume\n");
       h.child!.stdin.flush();
       await until(() => h.stdout.slice(from).includes("done"), 30_000, "resumed run done");
     }
+    const after = await linkedItems();
+    expect(new Set(after.map((i) => i.commit))).toEqual(new Set([c2]));
+    expect(await wrongLinks(after, work)).toEqual([]);
   }, 60_000);
 
-  test("a run that fails after Phase 1 leaves no link with another commit's lines", async () => {
+  test("a run that fails after Phase 1 leaves the old index and its links", async () => {
+    const before = await repo.items();
     await commit(svc(9));
     await index("fail", "failed: injected failure");
     const items = await linkedItems();
     expect(items.length).toBeGreaterThan(0);
+    expect(items).toEqual(before);
     expect(await wrongLinks(items, work)).toEqual([]);
   }, 60_000);
 
@@ -357,7 +363,7 @@ describe.skipIf(!RUN)("a revert after a failed run", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  test("a tree back at the content of the last good run is re-extracted, not linked with the failed run's lines", async () => {
+  test("a tree back at the content of the last good run gets that content's links at the new commit", async () => {
     await repo.commit(svc(5));
     await repo.index("run", "done");
     await repo.commit(svc(9));

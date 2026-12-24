@@ -13,11 +13,8 @@ export interface CiFile {
  * Resolve the file row for (repo, path), creating a placeholder for new files, and
  * report whether its content changed — WITHOUT persisting the new content_hash.
  *
- * The hash is the durable "this file is fully indexed" marker, so it must land only
- * after the file's symbols/imports/edges are stored (see markFileIndexed). New files
- * are inserted with an empty hash so that a crash before markFileIndexed leaves the
- * row looking un-indexed (hash mismatch) and it gets re-processed, rather than being
- * skipped forever as symbol-less.
+ * markFileIndexed writes the hash at the end of the index run, in the same transaction
+ * as the file's symbols and edges. New files are inserted with an empty hash until then.
  */
 export async function ensureFile(
   repoId: string,
@@ -43,8 +40,8 @@ export async function ensureFile(
   return { id: row.id, changed: true };
 }
 
-/** Persist the content_hash (+ language) once a file's symbols/imports/edges are
- *  durably stored. Until this runs, the file reads as un-indexed and re-processes. */
+/** Persist the content_hash (+ language) of a file the run extracted. `clock_timestamp()`:
+ *  `now()` is the transaction's start, before any wait for the repo's lock. */
 export async function markFileIndexed(
   fileId: string,
   language: string,
@@ -52,7 +49,7 @@ export async function markFileIndexed(
 ): Promise<void> {
   await sql`
     UPDATE ci_files
-    SET content_hash = ${contentHash}, language = ${language}, indexed_at = now()
+    SET content_hash = ${contentHash}, language = ${language}, indexed_at = clock_timestamp()
     WHERE id = ${fileId}
   `;
 }
@@ -74,12 +71,10 @@ export async function setFilePackages(rows: { fileId: string; packageName: strin
 }
 
 /**
- * Links pair a symbol's lines with `ci_files.link_commit`, so a changed file's commit
- * is cleared before its old symbols go and set only once the new ones are stored:
- * a reader then sees old lines with the old commit, no commit, or new with new.
- * The hash is emptied too: until markFileIndexed stamps the new one, the stored
- * symbols are not the stored hash's content, and a run that fails in between must
- * not leave the file looking unchanged to a tree back at that old content.
+ * Links pair a symbol's lines with `ci_files.link_commit`. A changed file loses its
+ * commit here and gets the new one only if its content is HEAD's: a file with an
+ * uncommitted edit ends the run with no link. The hash is emptied until markFileIndexed
+ * stamps the new one. Readers see neither step: the run commits as a whole.
  */
 export async function clearFileLink(fileId: string): Promise<void> {
   await sql`UPDATE ci_files SET link_commit = NULL, content_hash = '' WHERE id = ${fileId}`;

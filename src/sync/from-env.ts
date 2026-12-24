@@ -2,7 +2,7 @@ import { parseSyncRepos } from "../config.ts";
 import { sql } from "../db/connection.ts";
 import { getRepo } from "../db/repos.ts";
 import { indexRepo } from "../indexer/index.ts";
-import { createRepoSync, waitForDatabase, withRepoLock, type RepoSync } from "./repo-sync.ts";
+import { createRepoSync, waitForDatabase, type RepoSync } from "./repo-sync.ts";
 
 export const DEFAULT_CLONE_DIR = "/tmp/repos";
 export const DEFAULT_SYNC_INTERVAL_SECONDS = 600;
@@ -28,10 +28,11 @@ export function repoSyncFromEnv(
     cloneDir: env.YGGDRASIL_CLONE_DIR || DEFAULT_CLONE_DIR,
     intervalMs,
     index: async (repo, path) => {
-      const r = await withRepoLock(sql, repo.name, () =>
-        indexRepo({ name: repo.name, path, languages: repo.languages, exclude: repo.exclude }),
+      const result = await indexRepo(
+        { name: repo.name, path, languages: repo.languages, exclude: repo.exclude },
+        { ifLocked: "skip" },
       );
-      return { acquired: r.acquired };
+      return { acquired: result !== null };
     },
     indexedCommit: async (name) => (await getRepo(name))?.last_commit ?? null,
     waitForDb: () => waitForDatabase(() => sql`SELECT 1`, { attemptMs: 2_000, pauseMs: 2_000 }),

@@ -1,5 +1,5 @@
 import { join } from "path";
-import { sql } from "../db/connection.ts";
+import { inSnapshot, sql } from "../db/connection.ts";
 import { getRepo } from "../db/repos.ts";
 import { CONTAINER_KINDS } from "../indexer/symbol-extractor.ts";
 import { pgSafeSource } from "../indexer/parser.ts";
@@ -453,11 +453,18 @@ async function indexHolds(
   return { verified: rows.length > 0 && mismatched === 0, compared: rows.length, mismatched };
 }
 
-/** Detect which indexed symbols overlap with git changes, then compute impact. */
-export async function detectChanges(
-  repoName: string,
-  options?: { ref?: string; side?: DiffSide; tracer?: DetectChangesTracer },
-): Promise<ChangeDetectionResult | null> {
+/** Detect which indexed symbols overlap with git changes, then compute impact, all in one snapshot of the index. */
+export function detectChanges(repoName: string, options?: DetectChangesOptions): Promise<ChangeDetectionResult | null> {
+  return inSnapshot(() => detectInSnapshot(repoName, options));
+}
+
+interface DetectChangesOptions {
+  ref?: string;
+  side?: DiffSide;
+  tracer?: DetectChangesTracer;
+}
+
+async function detectInSnapshot(repoName: string, options?: DetectChangesOptions): Promise<ChangeDetectionResult | null> {
   const ref = options?.ref || undefined;
   const tracer = options?.tracer;
   tracer?.setQuery(repoName, ref, options?.side);
