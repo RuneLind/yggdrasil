@@ -10,8 +10,8 @@ const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
 
 /**
  * The neighbours in the wanted order. Each row differs from the one above it in the key
- * named beside it, and every later key would put the two the other way round. Upper case
- * comes before lower case only under COLLATE "C".
+ * named beside it, and no later key but `kind` puts the two in that order: they tie there
+ * or go the other way round. Upper case comes before lower case only under COLLATE "C".
  */
 const WANTED = [
   { qn: "p.B.m", path: "z.java", line: 90, kind: "calls", start: 90 },

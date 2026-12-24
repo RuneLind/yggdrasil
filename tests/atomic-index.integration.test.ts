@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,16 +9,18 @@ import { analyzeImpact } from "../src/search/impact.ts";
 import { childEnv } from "./helpers/child-env.ts";
 import { createFixtureRepo } from "./helpers/fixture-repo.ts";
 import { git } from "./helpers/git.ts";
-import { pausingProxy } from "./helpers/pausing-proxy.ts";
+import { pausingProxy, statementProxy } from "./helpers/pausing-proxy.ts";
 
 /**
  * An index run is one transaction and each of the five readers reads one snapshot:
  * - both work on a pool of one connection, where a query outside the transaction would hang;
- * - a run that commits between a reader's lookup and its next query does not change its answer;
+ * - a run that commits between two queries of a reader does not change its answer;
+ * - nothing of a run is visible before its one commit, whichever statement it has reached;
  * - a run that fails, refuses or loses its connection leaves the old index as it was;
  * - two runs of one repo at once leave no symbol twice;
  * - a run that waited for another reads the tree after the wait;
- * - from 50 changed files on, a run refreshes the statistics, which waits for another such run.
+ * - a run refreshes the statistics after 50 and 500 changed files and, from 50 on, before the
+ *   edges, which waits for another such run.
  * Gated on YGGDRASIL_INTEGRATION_TESTS=1.
  */
 const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
@@ -45,10 +47,12 @@ ${names.map((n) => `    int ${n}() { return svc.hentFrobnikert(); }\n`).join("")
 `;
 
 const READERS = [
-  // [tool, arguments, the text of the first query after the lookup]
+  // [tool, arguments, the text of a query after the tool's first one, whose answer the re-index
+  // changes. In detect_changes the one that reads the changed symbols: the impact queries
+  // after it have a snapshot of their own, also when the tool has none.]
   ["impact", { qualified_name: "p.Svc.hentFrobnikert" }, "WITH RECURSIVE impact"],
   ["symbol_context", { qualified_name: "p.Svc.hentFrobnikert" }, "ci_edges"],
-  ["detect_changes", {}, "WITH RECURSIVE impact"],
+  ["detect_changes", {}, "ORDER BY s.start_line, s.id"],
   ["analyze_ticket", { ticket: "hentFrobnikert" }, "ci_edges"],
   ["file_outline", { path: SVC }, "WHERE file_id ="],
 ] as const;
@@ -93,19 +97,31 @@ async function gitFixture() {
   };
 }
 
-/** Every row the index holds for a repo, ids and timestamps included. */
+/** Every row the index holds for a repo, ids and timestamps included, by table. */
 async function dump(name: string): Promise<string> {
-  const files = sql`(SELECT f.id FROM ci_files f JOIN ci_repos r ON r.id = f.repo_id WHERE r.name = ${name})`;
-  const symbols = sql`(SELECT id FROM ci_symbols WHERE file_id IN ${files})`;
-  return JSON.stringify([
-    await sql`SELECT * FROM ci_repos WHERE name = ${name}`,
-    await sql`SELECT * FROM ci_files WHERE id IN ${files} ORDER BY id`,
-    await sql`SELECT * FROM ci_symbols WHERE file_id IN ${files} ORDER BY id`,
-    await sql`SELECT * FROM ci_edges WHERE source_id IN ${symbols} ORDER BY id`,
-    await sql`SELECT * FROM ci_call_sites WHERE file_id IN ${files} ORDER BY id`,
-    await sql`SELECT * FROM ci_import_map WHERE file_id IN ${files} ORDER BY id`,
-  ]);
+  const repo = sql`(SELECT id FROM ci_repos WHERE name = ${name})`;
+  const files = sql`(SELECT id FROM ci_files WHERE repo_id = ${repo})`;
+  const rows = {
+    ci_repos: await sql`SELECT * FROM ci_repos WHERE name = ${name}`,
+    ci_files: await sql`SELECT * FROM ci_files WHERE repo_id = ${repo} ORDER BY id`,
+    ci_edges: await sql`
+      SELECT * FROM ci_edges WHERE source_id IN (SELECT id FROM ci_symbols WHERE file_id IN ${files}) ORDER BY id`,
+    ci_class_ancestors: await sql`SELECT * FROM ci_class_ancestors WHERE repo_id = ${repo} ORDER BY class_id, ancestor_id`,
+  } as Record<string, object[]>;
+  for (const table of [
+    "ci_symbols", "ci_call_sites", "ci_import_map", "ci_inheritance_refs",
+    "ci_ts_imports", "ci_ts_exports", "ci_ts_bindings", "ci_ts_static_props",
+  ]) {
+    rows[table] = await sql`SELECT * FROM ${sql(table)} t WHERE file_id IN ${files} ORDER BY t::text`;
+  }
+  return JSON.stringify(rows);
 }
+
+/** The tables of the index, from the database's catalog. */
+const indexTables = async () =>
+  (await sql<{ relname: string }[]>`
+    SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND relname LIKE 'ci\\_%'
+    ORDER BY relname`).map((r) => r.relname);
 
 describe.skipIf(!RUN)("a pool with one connection", () => {
   let repo: Awaited<ReturnType<typeof gitFixture>>;
@@ -144,7 +160,7 @@ describe.skipIf(!RUN)("an index run that commits in the middle of a reader", () 
       const before = await runReader(reader, full, {});
 
       const paused = runReader(reader, full, { DATABASE_URL: proxy.url });
-      await Promise.race([proxy.reached, paused]);
+      expect(await Promise.race([proxy.reached.then(() => "paused at the marker"), paused])).toBe("paused at the marker");
       await repo.write({ [SVC]: svc("return 3;").replace("int helper", "int renamedHelper"), [CALLER]: caller(["third"]) });
       await indexRepo(repo.config, { skipEmbeddings: true });
       proxy.release();
@@ -217,10 +233,91 @@ describe.skipIf(!RUN)("a run that does not finish", () => {
   test("the next run completes, and one after it with nothing changed keeps every symbol and edge", async () => {
     const done = await indexRepo(repo.config, { skipEmbeddings: true });
     expect(done).toMatchObject({ totalFiles: 2, changedFiles: 2 });
-    const rows = JSON.parse(await dump(repo.name));
+    const { ci_repos: _, ...rows } = JSON.parse(await dump(repo.name));
     expect(await indexRepo(repo.config, { skipEmbeddings: true })).toMatchObject({ changedFiles: 0 });
-    expect(JSON.parse(await dump(repo.name)).slice(1)).toEqual(rows.slice(1));
+    expect(JSON.parse(await dump(repo.name))).toEqual({ ...rows, ci_repos: expect.anything() });
   });
+});
+
+describe.skipIf(!RUN)("before a run's commit", () => {
+  const TABLE = "src/main/java/p/Table.ts";
+  const SUB = "src/main/java/p/Sub.java";
+  const languages = ["java", "typescript"];
+  /** postgres.js's own COMMIT, as a whole statement: `last_commit` is in others. */
+  const COMMIT = "\0commit\0";
+
+  let repo: Awaited<ReturnType<typeof gitFixture>>;
+  let before: string;
+  // An index with rows in every table, then a tree with a file changed, one new, one gone and a new HEAD.
+  beforeEach(async () => {
+    repo = await gitFixture();
+    await repo.write({
+      [SUB]: "package p;\n\nimport java.util.List;\n\nclass Sub extends Svc {}\n",
+      [TABLE]: "export function Cell() {}\nexport function Table() {}\nTable.Cell = Cell;\n",
+      "src/main/java/p/use.ts": `import { Table } from "./Table";\nexport function use() { Table.Cell(); }\n`,
+    });
+    await indexRepo({ ...repo.config, languages }, { skipEmbeddings: true });
+    before = await dump(repo.name);
+    await repo.write({ [SVC]: svc("return helper();"), "src/main/java/p/New.java": "package p;\nclass New extends Svc {}\n" });
+    await rm(join(repo.path, CALLER));
+    await git(repo.path, "add", "-A");
+    await git(repo.path, "commit", "-q", "-m", "c1");
+  });
+  afterEach(() => repo.cleanup());
+
+  const run = (url: string) =>
+    runReader("index", { config: { ...repo.config, languages }, options: { skipEmbeddings: true } }, { DATABASE_URL: url });
+
+  // An older extractor version drops every file first and stamps the new version last.
+  test.each(["incremental", "older extractor version"])("no statement of a run finds a change visible outside it: %s", async (kind) => {
+    if (kind !== "incremental") {
+      await sql`UPDATE ci_repos SET extractor_version = ${EXTRACTOR_VERSION - 1} WHERE name = ${repo.name}`;
+      before = await dump(repo.name);
+    }
+    const old = JSON.parse(before);
+    expect(Object.keys(old).toSorted()).toEqual(await indexTables());
+    expect(Object.keys(old).filter((table) => old[table].length === 0)).toEqual([]);
+
+    const sent: string[] = [];
+    let visibleAt: string | undefined;
+    const proxy = await statementProxy(URL_, async (text) => {
+      if (sent.at(-1)?.includes(COMMIT)) return;
+      sent.push(text);
+      if (visibleAt === undefined && (await dump(repo.name)) !== before) {
+        visibleAt = `statement ${sent.length}: ${text.replace(/[^ -~]+/g, " ").slice(0, 200)}`;
+      }
+    });
+    try {
+      await run(proxy.url);
+      expect(visibleAt).toBeUndefined();
+      // The proxy saw the run from its first write to its commit, and that commit made it visible.
+      const at = (text: string) => sent.findIndex((s) => s.includes(text));
+      const order = ["INSERT INTO ci_repos", "INSERT INTO ci_symbols", "INSERT INTO ci_edges", "SET content_hash = $1", "SET last_commit", COMMIT];
+      expect(order.map(at)).not.toContain(-1);
+      expect(order.map(at)).toEqual(order.map(at).toSorted((a, b) => a - b));
+      expect(at(COMMIT)).toBe(sent.length - 1);
+      const now = JSON.parse(await dump(repo.name));
+      for (const table of ["ci_repos", "ci_files", "ci_symbols", "ci_edges"]) expect(now[table]).not.toEqual(old[table]);
+    } finally {
+      proxy.close();
+    }
+  }, 60_000);
+
+  test("a run cut off with every statement but its commit done leaves the old index", async () => {
+    let cut = false;
+    const proxy = await statementProxy(URL_, (text) => {
+      if (!text.includes(COMMIT)) return;
+      cut = true;
+      throw new Error("cut");
+    });
+    try {
+      await expect(run(proxy.url)).rejects.toThrow("index ended with");
+      expect(cut).toBe(true);
+      expect(await dump(repo.name)).toBe(before);
+    } finally {
+      proxy.close();
+    }
+  }, 60_000);
 });
 
 describe.skipIf(!RUN)("the server stopped in the middle of an index run", () => {
@@ -266,7 +363,53 @@ describe.skipIf(!RUN)("statistics during a run", () => {
   const files = (n: number, v = 0) =>
     Object.fromEntries(Array.from({ length: n }, (_, i) => [`C${i}.java`, `package p;\nclass C${i} { int m() { return ${v}; } }\n`]));
 
-  test("a run of 50 changed files locks and analyses every table, and waits for another run's lock; one of 49 does neither", async () => {
+  test("every table is analysed after 50 and 500 changed files and, from 50 on, before the edges", async () => {
+    const repo = await createFixtureRepo({}, ["java"]);
+    const tables = await indexTables();
+    /** How often each table has been analysed: counted at once, commit or not, and apart from autovacuum's. */
+    const counts = async () => {
+      const rows = await sql<{ relname: string; n: number }[]>`
+        SELECT relname, analyze_count::int AS n FROM pg_stat_user_tables WHERE relname = ANY(${tables})`;
+      return new Map(rows.map((r) => [r.relname, r.n]));
+    };
+    // The first statement after extraction, the first one of the edges, and the run's end.
+    const POINTS = ["SET package_name", "DELETE FROM ci_edges"];
+    try {
+      const seen: Record<number, number[][]> = {};
+      for (const n of [49, 50, 499, 500]) {
+        for (const [f, text] of Object.entries(files(n, n))) await writeFile(join(repo.path, f), text);
+        const start = await counts();
+        const since: number[][] = [];
+        /** The distinct numbers of ANALYZEs over the tables: one number when all had the same. */
+        const note = async () => {
+          const now = await counts();
+          since.push([...new Set(tables.map((t) => now.get(t)! - start.get(t)!))]);
+        };
+        const proxy = await statementProxy(URL_, async (text) => {
+          if (since.length < POINTS.length && text.includes(POINTS[since.length])) await note();
+        });
+        try {
+          const config = { name: repo.name, path: repo.path, languages: ["java"], exclude: [] };
+          const result = JSON.parse(await runReader("index", { config, options: { skipEmbeddings: true } }, { DATABASE_URL: proxy.url }));
+          expect(result).toMatchObject({ changedFiles: n });
+        } finally {
+          proxy.close();
+        }
+        await note();
+        seen[n] = since;
+      }
+      expect(seen).toEqual({
+        49: [[0], [0], [0]],
+        50: [[1], [2], [2]],
+        499: [[1], [2], [2]],
+        500: [[2], [3], [3]],
+      });
+    } finally {
+      await repo.cleanup();
+    }
+  }, 90_000);
+
+  test("a run of 50 changed files locks every table, and waits for another run's lock; one of 49 does neither", async () => {
     const repo = await createFixtureRepo(files(50), ["java"]);
     const { sql: other } = openPostgres(URL_, { max: 1, onnotice: () => {} });
     const session = await other.reserve();
@@ -275,14 +418,14 @@ describe.skipIf(!RUN)("statistics during a run", () => {
     const change = async (n: number, v: number) => {
       for (const [f, text] of Object.entries(files(n, v))) await writeFile(join(repo.path, f), text);
     };
-    const analysed = async () =>
+    const lockedTables = async () =>
       (await sql`SELECT c.relname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
         WHERE l.pid = pg_backend_pid() AND l.mode = 'ShareUpdateExclusiveLock' AND c.relkind = 'r'`).length;
     try {
       const locked: number[] = [];
       for (const n of [49, 50]) {
         await change(n, n);
-        await index(async () => void locked.push(await analysed()));
+        await index(async () => void locked.push(await lockedTables()));
       }
       expect(locked).toEqual([0, 12]);
 

@@ -41,7 +41,7 @@ source files → Tree-sitter AST → symbol extraction → import resolution
 
 ### Indexing pipeline
 
-Steps 1 to 5 are one transaction under the repo's advisory lock (`indexRepo` → `inTransaction`; `ifLocked: "wait"` for the CLI, `"skip"` for the sync): readers see the old index until it commits, and a failed run writes nothing. `sql` from `src/db/connection.ts` follows the open transaction through `AsyncLocalStorage`; `sql.begin` throws, use `inTransaction` or `inSnapshot`, and await every query inside them. The run runs `ANALYZE` on the `ci_*` tables after 50 and 500 changed files and before the edges from 50 on, which makes large runs wait for each other. `impact`, `symbol_context`, `detect_changes`, `analyze_ticket` and `file_outline` each read one `inSnapshot`.
+Steps 1 to 5 are one transaction under the repo's advisory lock (`indexRepo` → `inTransaction`; `ifLocked: "wait"` for the CLI, `"skip"` for the sync): readers see the old index until it commits, and a run that fails before the embeddings writes nothing. `sql` from `src/db/connection.ts` follows the open transaction through `AsyncLocalStorage`; `sql.begin` throws, use `inTransaction` or `inSnapshot`, and await every query inside them. The run runs `ANALYZE` on the `ci_*` tables after 50 and 500 changed files and before the edges from 50 on, which makes large runs wait for each other. `impact`, `symbol_context`, `detect_changes`, `analyze_ticket` and `file_outline` each read one `inSnapshot`.
 
 1. **File discovery** — walk repo, filter by extension, skip unchanged (content hash)
 2. **AST parsing** — web-tree-sitter WASM, per-language grammars
