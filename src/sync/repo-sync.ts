@@ -197,6 +197,7 @@ export async function runGit(args: string[], cwd: string, signal?: AbortSignal):
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    detached: true, // leads its own process group, which terminate() signals
   });
   running.add(proc);
   const onAbort = () => terminate(proc);
@@ -220,13 +221,24 @@ export async function runGit(args: string[], cwd: string, signal?: AbortSignal):
 }
 
 /**
- * SIGTERM lets git remove its lock files and end its transport helpers
- * (SIGKILL orphans `git-remote-http`); SIGKILL follows if it is still alive after 5 s.
+ * Signals git's process group: git on Linux dies of a SIGTERM without passing it on to
+ * its transport helper (`git-remote-http`), which would live on and hold git's pipes.
+ * SIGTERM lets git remove its lock files; SIGKILL follows if git is still alive after 5 s.
  */
 function terminate(proc: Subprocess) {
-  proc.kill("SIGTERM");
-  const timer = setTimeout(() => proc.kill("SIGKILL"), 5_000);
+  signalGroup(proc, "SIGTERM");
+  const timer = setTimeout(() => signalGroup(proc, "SIGKILL"), 5_000);
   proc.exited.finally(() => clearTimeout(timer));
+}
+
+function signalGroup(proc: Subprocess, signal: "SIGTERM" | "SIGKILL") {
+  try {
+    process.kill(-proc.pid, signal);
+  } catch (e) {
+    // Nothing left to signal: ESRCH, or on macOS EPERM while the group's last process awaits reaping.
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ESRCH" && code !== "EPERM") throw e;
+  }
 }
 
 /**

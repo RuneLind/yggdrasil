@@ -215,6 +215,23 @@ describe("repo sync: stop and swap", () => {
     }
   }, 15_000);
 
+  test("aborting a git command that has exited but is not reaped yet does not throw", async () => {
+    // macOS answers EPERM for a process group of only unreaped processes, Linux signals it.
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    const target = `127.0.0.1:${server.port}/x.git`;
+    try {
+      const abort = new AbortController();
+      const failed = runGit(["ls-remote", `http://${target}`], root, abort.signal).catch((e: Error) => e.message);
+      await Bun.sleep(300);
+      Bun.spawnSync(["pkill", "-9", "-f", target]);
+      Bun.sleepSync(50);
+      abort.abort(); // bun fails the test when the abort listener throws
+      expect(await failed).toMatch(/^git ls-remote failed/);
+    } finally {
+      server.stop(true);
+    }
+  }, 10_000);
+
   test("no git command starts after stop(), even between two commands", async () => {
     const first = fakeSync([{ name: "fx", url: remote }]);
     await first.sync.runOnce();
