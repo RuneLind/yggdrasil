@@ -390,9 +390,16 @@ describe.skipIf(!RUN)("check-index-stability", () => {
   }, 90_000);
 
   test("a signal while the first index run commits leaves nothing behind", async () => {
-    // Every commit now waits 100 ms before it is done: long enough to hit.
+    // Every commit now sleeps 100 ms while it holds the lock on the log. SIGTERM cuts a backend's own sleep
+    // short, but not its wait for that lock, so other sessions that commit all the time keep the run's
+    // commit going after the signal.
     await admin(`ALTER DATABASE ${db} SET commit_delay = 100000`);
     await admin(`ALTER DATABASE ${db} SET commit_siblings = 0`);
+    const { sql: busy } = openPostgres(url, { max: 3, onnotice: () => {} });
+    let running = true;
+    const commits = Array.from({ length: 3 }, async () => {
+      while (running) await busy`SELECT pg_logical_emit_message(true, 'busy', 'x')`;
+    });
     const script = await start();
     try {
       await until("the first index run commits", async () => {
@@ -406,6 +413,9 @@ describe.skipIf(!RUN)("check-index-stability", () => {
       await expectNothingLeft(script, r);
       expect(r.code, r.err).toBe(143);
     } finally {
+      running = false;
+      await Promise.all(commits);
+      await busy.end({ timeout: 5 });
       await admin(`ALTER DATABASE ${db} RESET ALL`);
       await reset(script);
     }
