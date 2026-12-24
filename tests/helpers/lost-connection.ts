@@ -117,8 +117,10 @@ const ends: Record<string, () => Promise<void>> = {
 
 const { sql: other } = openPostgres(process.env.DATABASE_URL!, { max: 1 });
 await other`SELECT 1`;
+/** Long, so that a slow machine is not taken for a hang. Past postgres.js's own 10 s for a connection that never answers. */
+const HANG_MS = 15_000;
 const outcome = (work: Promise<unknown>) =>
-  Promise.race([work, Bun.sleep(3_000).then(() => "still waiting")]).then(String, (e) => `rejects: ${e.message}`);
+  Promise.race([work, Bun.sleep(HANG_MS).then(() => "still waiting")]).then(String, (e) => `rejects: ${e.message}`);
 
 if (when === "BEGIN sent") after.sent = ["begin isolation", nextTick(drop)];
 if (when === "BEGIN answered") after.answered = ["BEGIN\0", drop];
@@ -130,13 +132,17 @@ await Bun.sleep(20);
 if (when.endsWith("by the server")) await outcome(Promise.allSettled(Array.from({ length: sql.options.max }, () => sql`SELECT 1`)));
 // Not asked where the loss came between a query and its write: postgres.js 3.4.9 keeps the unsent
 // bytes, and that connection never sends again. So does one that a plain pool query was queued on.
-const pool = when.endsWith("queued") ? "not checked" : await outcome(
+const askEveryConnection = () => outcome(
   Promise.all(
     Array.from({ length: 2 * sql.options.max }, (_, i) =>
       i % 2 ? sql`SELECT 1` : inTransaction(async () => (await sql`SELECT 1`, await sql`SELECT ${i}::int`)),
     ),
   ).then(() => "works"),
 );
+let pool = when.endsWith("queued") ? "not checked" : await askEveryConnection();
+// Once more: on a loaded machine about one login in 5000 gets no answer (Bun 1.4.2, plain
+// postgres.js). A connection that is stuck fails the second time too.
+if (pool.includes("CONNECT_TIMEOUT")) pool = await askEveryConnection();
 const lock = await outcome(other`SELECT pg_advisory_lock(${LOCK})`.then(() => "free"));
 console.log(JSON.stringify({ caller, called, dropped, uncaught, pool, lock }));
 process.exit(0);

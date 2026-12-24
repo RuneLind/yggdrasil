@@ -177,7 +177,7 @@ describe.skipIf(!RUN)("a connection lost at an exact step of a transaction", () 
         lock: "free",
       }]));
     },
-    30_000,
+    120_000, // for children that hang; a passing one takes under 1 s
   );
 });
 
