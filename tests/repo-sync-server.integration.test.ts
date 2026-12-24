@@ -150,10 +150,10 @@ describe.skipIf(!RUN)("server with a repo sync", () => {
     const statuses: number[] = [];
     await until(async () => {
       statuses.push((await fetch(`${base}/api/ready`)).status);
-      return (await repoRow()).last_commit === c2;
-    }, 20_000, "index at the new commit");
+      return stdout.slice(before).includes("Indexed fixture: 1/2 files changed"); // printed after the commit
+    }, 20_000, "the log line of an incremental run");
+    expect((await repoRow()).last_commit).toBe(c2);
     expect(new Set(statuses)).toEqual(new Set([200]));
-    expect(stdout.slice(before)).toContain("Indexed fixture: 1/2 files changed");
   }, 30_000);
 
   test("a newer stored extractor version: the run refuses, the repo shows failed, readiness stays", async () => {

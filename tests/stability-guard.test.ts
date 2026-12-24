@@ -99,7 +99,7 @@ describe("the database argument", () => {
     expect(refusalFor(`postgresql://${user}@127.0.0.1:5435/muninn`, {})).toMatch(SHARED);
   });
 
-  // The last four: a `%` that starts no escape, on which postgres.js throws.
+  // The last four: a `%` that starts no escape, or one whose byte is not UTF-8, on which postgres.js throws.
   test.each(["u:a/b", "u:a?b", "u:a#b", "u:a@b", "u:a\\b", "u:a b", "u:a,b@c", "a/b:p", "u:50%", "u:a%zz", "u%:p", "u:%ff"])(
     "refuses %s before the @, and says to percent-encode it",
     (user) => {

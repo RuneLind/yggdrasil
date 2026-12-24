@@ -18,7 +18,7 @@ type Ranked = {
 };
 
 const EDGE_ORDER = ["calls", "overrides", "extends", "implements"];
-/** Certain resolutions first; PR 4's dispatch kinds after the typed one. */
+/** The surest first: `super` is a call on `super`, `chain` one on what another call or a property gives. */
 const RESOLUTION_ORDER = ["local", "static", "super", "typed", "chain"];
 
 /** Position in `order`; an unknown value after every known one; null or missing last of all. */

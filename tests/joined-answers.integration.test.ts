@@ -16,6 +16,7 @@ const P = "yggjoin";
 const SVC = "YggJoinSvc";
 const HENT = `${P}.${SVC}.hent`;
 const FILE = `src/main/kotlin/${P}/${SVC}.kt`;
+const RAD = `src/main/kotlin/${P}/YggJoinRad.kt`;
 
 const FILES = {
   [FILE]: `package ${P}
@@ -49,6 +50,13 @@ class ${SVC}Test(private val svc: ${SVC}) {
 
 class YggJoinMange {
 ${Array.from({ length: 12 }, (_, i) => `    fun mange(${Array.from({ length: i }, (_, j) => `a${j}: Int`).join(", ")}): Int = ${i}\n`).join("")}}
+`,
+  [RAD]: `package ${P}
+
+object YggJoinRad {
+    const val rad = 1; ${["e", "c", "f", "b", "d"].map((x) => `fun rad(${x}: Int): Int = ${x}; `).join("")}fun rad(a: Int): Int =
+        a
+}
 `,
   [`src/main/java/${P}/YggJoinJava.java`]: `package ${P};
 
@@ -238,6 +246,26 @@ describe.skipIf(!RUN)("a name several symbols share", () => {
       isError: true,
     });
     expect((await tool({ qualified_name: `${P}.Bruker.en`, repo: a.name, line: 1 })).isError).toBe(true); // one match too
+  });
+
+  test.each(TOOLS)("%s: `line` is ignored when the answer is candidates", async (_, tool) => {
+    for (const args of [{ qualified_name: HENT }, { qualified_name: "nowhere.hent", repo: a.name }]) {
+      const without = parse(await tool(args));
+      expect(without.candidates[0].lines).toBe("4-4");
+      for (const line of [5, 99]) expect(parse(await tool({ ...args, line }))).toEqual(without);
+    }
+  });
+
+  test.each(TOOLS)("%s: symbols on one line are numbered by end line, kind and signature, also after a re-index", async (_, tool) => {
+    const numbered = async () =>
+      parse(await tool({ qualified_name: `${P}.YggJoinRad.rad`, repo: a.name }))
+        .overloads.map((o: any) => [o.n, o.line, o.kind, o.signature.slice(0, 9)]);
+    const expected = [
+      ...["b", "c", "d", "e", "f"].map((x) => ["function", `fun rad(${x}`]), ["property", "const val"], ["function", "fun rad(a"],
+    ].map((o, i) => [i + 1, 4, ...o]);
+    expect(await numbered()).toEqual(expected);
+    await a.reindex({ [RAD]: `${FILES[RAD]}// ${crypto.randomUUID()}\n` });
+    expect(await numbered()).toEqual(expected);
   });
 
   test.each(TOOLS)("%s: a class with stored constructors answers with the class, and its constructors with theirs", async (_, tool) => {

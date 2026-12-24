@@ -9,7 +9,7 @@ import { git } from "./helpers/git.ts";
 
 /**
  * Which answers carry the protocol's error mark, over HTTP: a call that could not be
- * answered does, "nothing found" does not. Gated on YGGDRASIL_INTEGRATION_TESTS=1.
+ * answered does, "nothing found" does not. And what an error answer's trace holds. Gated on YGGDRASIL_INTEGRATION_TESTS=1.
  */
 const RUN = process.env.YGGDRASIL_INTEGRATION_TESTS === "1";
 const ROOT = join(import.meta.dir, "..");
@@ -55,7 +55,7 @@ describe.skipIf(!RUN)("the error mark", () => {
     await probe.stop(true);
     server = Bun.spawn([process.execPath, join(ROOT, "src/mcp/server.ts")], {
       cwd: ROOT,
-      env: childEnv({ DATABASE_URL: process.env.DATABASE_URL || DEFAULT_DATABASE_URL, YGGDRASIL_PORT: new URL(base).port }),
+      env: childEnv({ DATABASE_URL: process.env.DATABASE_URL || DEFAULT_DATABASE_URL, YGGDRASIL_PORT: new URL(base).port, YGGDRASIL_TRACE_POINTER: "1" }),
       stdout: "ignore",
       stderr: "inherit",
     });
@@ -126,5 +126,38 @@ describe.skipIf(!RUN)("the error mark", () => {
     const r = await call(tool, { ...args, repo: repo.name });
     expect(r.text).toMatch(text);
     expect(r.isError).toBe(false);
+  });
+
+  test("search_pattern without `repo` answers from the trees there are, and names the missing one", async () => {
+    const r = await call("search_pattern", { pattern: "class Svc" });
+    expect(r.isError).toBe(false);
+    const { matches, missing_trees } = JSON.parse(r.text);
+    expect(matches.map((m: any) => m.repo)).toContain(repo.name);
+    expect(missing_trees).toContain(`Source tree of ${gone.name} is missing on this server`);
+  });
+
+  test.each(["search", "symbol_context", "impact", "analyze_ticket", "search_pattern"])("%s: an empty `repo` is no filter", async (tool) => {
+    const all = await call(tool, WITH_REPO[tool]);
+    expect(all.isError).toBe(false);
+    expect(all.text).toContain(repo.name);
+    expect(await call(tool, { ...WITH_REPO[tool], repo: "" })).toEqual(all);
+  });
+
+  const traced: [tool: string, args: object, query: object][] = [
+    ["search", { query: "hent", repo: "no-such-repo" }, { raw: "hent", filters: { repo: "no-such-repo" } }],
+    ["impact", { qualified_name: NAME, repo: "no-such-repo" }, { qualifiedName: NAME, maxDepth: 3, repo: "no-such-repo" }],
+    ["impact", { qualified_name: NAME, line: 9 }, { qualifiedName: NAME, maxDepth: 3 }],
+    ["detect_changes", { repo: "no-such-repo", ref: "a...b", side: "head" }, { repo: "no-such-repo", ref: "a...b", side: "head" }],
+    ["detect_changes", { ref: "no-such-ref" }, { ref: "no-such-ref" }],
+    ["search_pattern", { pattern: "x", repo: "no-such-repo" }, { pattern: "x", repo: "no-such-repo" }],
+    ["search_pattern", { pattern: "(" }, { pattern: "(" }],
+  ];
+  test.each(traced)("an error keeps its trace, which holds the query: %s %j", async (tool, args, query) => {
+    const full = { repo: repo.name, ...args };
+    const r = await call(tool, { ...full, trace: true });
+    expect(r.isError).toBe(true);
+    const [text, url] = r.text.trimEnd().split("\n\nyggdrasil-trace-url: ");
+    expect(text).toBe((await call(tool, full)).text); // the pointer line is all that `trace` adds
+    expect(await (await fetch(url)).json()).toMatchObject({ query });
   });
 });

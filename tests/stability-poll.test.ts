@@ -55,7 +55,7 @@ test("difference lists the lines only one side has, a repeated line as often as 
 describe("canonical", () => {
   const entry = (name: string, overloads: number[]) => ({
     id: crypto.randomUUID(), name, qualified_name: `p.${name}`, kind: "method", file_path: "A.kt", repo_name: "r", depth: 1,
-    edge_kind: "calls", resolution: "typed" as const, via: null, via_id: null, confidence: 0.7, archetype: "other" as const, overloads,
+    edge_kind: "calls", resolution: "typed" as "typed" | "chain", via: null as string | null, via_id: null, confidence: 0.7, archetype: "other" as const, overloads,
   });
   const symbol = { name: "f", qualified_name: "p.f", kind: "method", file_path: "S.kt", repo_name: "r", archetype: "other" as const };
   const answer = () => ({
@@ -79,12 +79,22 @@ describe("canonical", () => {
 
   const changes: [string, (a: ReturnType<typeof answer>) => void][] = [
     ["an overload with 0 affected is missing", (a) => a.overloads.shift()],
+    ["the overloads' order", (a) => a.overloads.reverse()],
+    ["an overload's number", (a) => a.overloads[0].n++],
     ["an overload's line", (a) => a.overloads[0].line++],
     ["an overload's file", (a) => (a.overloads[0].file = "r/T.kt")],
     ["an overload's signature", (a) => (a.overloads[0].signature = "f(c)")],
     ["an overload's count", (a) => a.overloads[2].affected++],
     ["the total", (a) => a.affected_total++],
     ["an entry's overloads", (a) => (a.affected[1].overloads = [3])],
+    ["an entry's repo", (a) => (a.affected[0].repo_name = "s")],
+    ["an entry's file", (a) => (a.affected[0].file_path = "B.kt")],
+    ["an entry's qualified name", (a) => (a.affected[0].qualified_name = "q.a")],
+    ["an entry's kind", (a) => (a.affected[0].kind = "function")],
+    ["an entry's depth", (a) => a.affected[0].depth++],
+    ["an entry's edge kind", (a) => (a.affected[0].edge_kind = "imports")],
+    ["an entry's resolution", (a) => (a.affected[0].resolution = "chain")],
+    ["an entry's via", (a) => (a.affected[0].via = "p.Base.f")],
   ];
   test.each(changes)("another text when this differs: %s", (_, change) => {
     const other = answer();

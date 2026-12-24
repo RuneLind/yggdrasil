@@ -116,8 +116,11 @@ function serverHarness(helper: string, extraEnv: () => Record<string, string>) {
       const data = text.split("\n").find((l) => l.startsWith("data:"));
       return data ? JSON.parse(data.slice(5)) : null;
     },
+    async call(name: string, args: Record<string, unknown> = {}): Promise<{ content: { text: string }[]; isError?: boolean }> {
+      return (await h.mcp({ jsonrpc: "2.0", id: h.nextId++, method: "tools/call", params: { name, arguments: args } })).result;
+    },
     async tool(name: string, args: Record<string, unknown> = {}): Promise<string> {
-      return (await h.mcp({ jsonrpc: "2.0", id: h.nextId++, method: "tools/call", params: { name, arguments: args } })).result.content[0].text;
+      return (await h.call(name, args)).content[0].text;
     },
   };
   return h;
@@ -130,6 +133,9 @@ ${"    int pad() { return 0; }\n".repeat(pad)}
     public int target() { return helper(); }
 
     int helper() { return 1; }
+
+    int twice() { return 2; }
+    int twice(int x) { return x; }
 }
 `;
 
@@ -328,6 +334,18 @@ describe.skipIf(!RUN)("links in a work tree with local changes", () => {
     expect(await repo.wrongLinks(await repo.linkedItems())).toEqual([]);
   });
 
+  test.each(["impact", "symbol_context"])("%s: candidates carry the link of their symbol, entries in `overloads` none", async (name) => {
+    const head = await git(repo.work, "rev-parse", "HEAD");
+    const { candidates } = JSON.parse(await h.tool(name, { qualified_name: "nowhere.target" }));
+    expect(candidates).toHaveLength(1);
+    const [from, to] = candidates[0].lines.split("-");
+    expect(candidates[0]).toMatchObject({ commit: head, github_url: `https://github.com/acme/demo/blob/${head}/${SVC}#L${from}-L${to}` });
+
+    const { overloads } = JSON.parse(await h.tool(name, { qualified_name: "p.Svc.twice" }));
+    expect(overloads).toHaveLength(2);
+    expect(overloads.filter((o: object) => "commit" in o || "github_url" in o)).toEqual([]);
+  });
+
   test("a tracked file with an uncommitted edit loses its links; the others keep theirs", async () => {
     await writeFile(join(repo.work, CALLER), "\n\n\n" + CALLER_SRC);
     try {
@@ -399,7 +417,10 @@ describe.skipIf(!RUN)("a sync repo whose first clone failed on a fresh database"
     const missing = /^Source tree of fixture is missing on this server \(sync failed: .*no-such-remote\.git.*\)$/;
     expect(await h.tool("read_source", { repo: "fixture", path: "A.java" })).toMatch(missing);
     expect(await h.tool("search_pattern", { repo: "fixture", pattern: "class" })).toMatch(missing);
-    expect(await h.tool("search_pattern", { pattern: "class" })).toMatch(missing);
+    // No `repo`, and no other tree to search: an error too.
+    const none = await h.call("search_pattern", { pattern: "class" });
+    expect(none.content[0].text).toMatch(missing);
+    expect(none.isError).toBe(true);
   });
 
   test("a repo named like an Object prototype key is not a sync repo", async () => {

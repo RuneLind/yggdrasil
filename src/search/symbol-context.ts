@@ -19,7 +19,7 @@ export function edgeBuckets(incoming: EdgeNeighbor[], outgoing: EdgeNeighbor[]) 
   };
 }
 
-/** How many symbols call it: `incoming` has one row per call. */
+/** How many symbols call it: `incoming` has one row per calling line. */
 export function callerCount(incoming: EdgeNeighbor[]): number {
   return new Set(incoming.filter((e) => e.kind === "calls").map((e) => e.symbol_id)).size;
 }
